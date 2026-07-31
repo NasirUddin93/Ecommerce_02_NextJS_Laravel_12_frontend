@@ -3,6 +3,7 @@ export const dynamic = "force-dynamic";
 
 import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { apiUrl } from "@/app/common/http";
 import { Crown, Mail, Lock, ShieldCheck, ArrowRight, Sparkles, AlertCircle, ShoppingBag, UserCog } from "lucide-react";
 
@@ -203,6 +204,19 @@ export default function UnifiedLoginPage() {
               <span className="text-[9px] text-[#5A554C] block mt-0.5">A@gmail.com</span>
             </button>
           </div>
+        </div>
+
+        {/* Register link */}
+        <div className="mt-4 text-center">
+          <p className="text-xs text-[#7A7468]">
+            Don't have an account?{" "}
+            <Link
+              href="/auth/register"
+              className="font-bold text-[#8C6D2B] hover:text-[#1C1A17] underline decoration-[#C5A059]/40 underline-offset-4 transition-colors"
+            >
+              Create a Patron Account
+            </Link>
+          </p>
         </div>
 
         {/* Security Footer */}

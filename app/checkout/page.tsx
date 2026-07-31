@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useCart } from "../contexts/CartContext";
 import { useRouter } from "next/navigation";
 import {
@@ -15,9 +15,12 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import Layout from "../components/Layouts";
+import { COUNTRIES, getCountryByName } from "../common/countries";
+import { apiUrl } from "../common/http";
 
 interface CheckoutFormData {
   email: string;
+  phone: string;
   firstName: string;
   lastName: string;
   address: string;
@@ -38,18 +41,134 @@ export default function CheckoutPage() {
   const [orderComplete, setOrderComplete] = useState(false);
   const [formData, setFormData] = useState<CheckoutFormData>({
     email: "",
+    phone: "",
     firstName: "",
     lastName: "",
     address: "",
     city: "",
     state: "",
     zipCode: "",
-    country: "",
+    country: "Bangladesh",
     cardNumber: "",
     expiryDate: "",
     cvv: "",
     nameOnCard: "",
   });
+
+  // Fetch active checkout draft from database or restore from localStorage
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const token = localStorage.getItem("adminToken");
+    const storedUser = localStorage.getItem("adminUser");
+    let user: any = null;
+    if (storedUser) {
+      try { user = JSON.parse(storedUser); } catch (e) {}
+    }
+
+    // Generate or fetch session identifier
+    let sessionId = localStorage.getItem("checkout_session_id");
+    if (!sessionId) {
+      sessionId = "sess_" + Math.random().toString(36).substring(2) + Date.now().toString(36);
+      localStorage.setItem("checkout_session_id", sessionId);
+    }
+
+    const fetchDraft = async () => {
+      try {
+        const headers: HeadersInit = {
+          Accept: "application/json",
+          "X-Session-ID": sessionId!,
+        };
+        if (token) headers.Authorization = `Bearer ${token}`;
+
+        const res = await fetch(`${apiUrl}/checkout/draft`, { headers });
+        const data = await res.json();
+
+        if (res.ok && data.data) {
+          const draft = data.data;
+          setFormData((prev) => ({
+            ...prev,
+            email: draft.email || prev.email,
+            phone: draft.phone || prev.phone,
+            firstName: draft.first_name || prev.firstName,
+            lastName: draft.last_name || prev.lastName,
+            address: draft.address || prev.address,
+            city: draft.city || prev.city,
+            state: draft.state || prev.state,
+            zipCode: draft.zip_code || prev.zipCode,
+            country: draft.country || prev.country || "Bangladesh",
+          }));
+          return;
+        }
+      } catch (err) {
+        console.error("Error fetching checkout draft:", err);
+      }
+
+      // Fallback to user profile / localStorage
+      if (user) {
+        const nameParts = (user.name || "").trim().split(" ");
+        const firstName = nameParts[0] || "";
+        const lastName = nameParts.slice(1).join(" ") || "";
+        
+        let savedDetails: any = {};
+        const storedDetails = localStorage.getItem(`customerShipping_${user.id}`);
+        if (storedDetails) {
+          try { savedDetails = JSON.parse(storedDetails); } catch (e) {}
+        }
+
+        setFormData((prev) => ({
+          ...prev,
+          email: user.email || prev.email,
+          phone: savedDetails.phone || prev.phone,
+          firstName: firstName || prev.firstName,
+          lastName: lastName || prev.lastName,
+          address: savedDetails.address || prev.address,
+          city: savedDetails.city || prev.city,
+          state: savedDetails.state || prev.state,
+          zipCode: savedDetails.zipCode || prev.zipCode,
+          country: savedDetails.country || prev.country || "Bangladesh",
+          nameOnCard: user.name || prev.nameOnCard,
+        }));
+      }
+    };
+
+    fetchDraft();
+  }, []);
+
+  // Save checkout draft to database as user types or items change
+  const saveCheckoutDraft = async (updatedFormData: CheckoutFormData) => {
+    if (typeof window === "undefined") return;
+    const token = localStorage.getItem("adminToken");
+    const sessionId = localStorage.getItem("checkout_session_id") || "";
+
+    try {
+      const headers: HeadersInit = {
+        "Content-Type": "application/json",
+        Accept: "application/json",
+        "X-Session-ID": sessionId,
+      };
+      if (token) headers.Authorization = `Bearer ${token}`;
+
+      await fetch(`${apiUrl}/checkout/draft`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          session_id: sessionId,
+          email: updatedFormData.email,
+          phone: updatedFormData.phone,
+          firstName: updatedFormData.firstName,
+          lastName: updatedFormData.lastName,
+          address: updatedFormData.address,
+          city: updatedFormData.city,
+          state: updatedFormData.state,
+          zipCode: updatedFormData.zipCode,
+          country: updatedFormData.country,
+          cartItems: cartItems,
+        }),
+      });
+    } catch (err) {
+      console.error("Error persisting checkout draft:", err);
+    }
+  };
 
   const subtotal = getCartTotal();
   const tax = subtotal * 0.1;
@@ -59,10 +178,9 @@ export default function CheckoutPage() {
     e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>
   ) => {
     const { name, value } = e.target;
-    setFormData((prev) => ({
-      ...prev,
-      [name]: value,
-    }));
+    const updated = { ...formData, [name]: value };
+    setFormData(updated);
+    saveCheckoutDraft(updated);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -72,6 +190,99 @@ export default function CheckoutPage() {
     try {
       // Simulate API call to process payment
       await new Promise((resolve) => setTimeout(resolve, 2000));
+
+      // 1. Save completed order into backend MySQL database (orders and order_items tables)
+      let dbOrderId: any = null;
+      try {
+        const token = localStorage.getItem("adminToken");
+        const storedUser = localStorage.getItem("adminUser");
+        let currentUserId: number | null = null;
+        if (storedUser) {
+          try {
+            currentUserId = JSON.parse(storedUser).id;
+          } catch (e) {}
+        }
+
+        const headers: HeadersInit = {
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        };
+        if (token) headers.Authorization = `Bearer ${token}`;
+
+        const res = await fetch(`${apiUrl}/orders/place`, {
+          method: "POST",
+          headers,
+          body: JSON.stringify({
+            user_id: currentUserId,
+            total_amount: subtotal,
+            shipping_fee: tax,
+            final_amount: total,
+            items: cartItems.map((ci) => ({
+              product_id: ci.product.id,
+              quantity: ci.quantity,
+              price: Number(ci.product.base_price),
+            })),
+          }),
+        });
+        const resData = await res.json();
+        if (res.ok && resData.data) {
+          dbOrderId = resData.data.id;
+        }
+      } catch (err) {
+        console.error("Error creating database order:", err);
+      }
+
+      // 2. Save completed order into local patron orders ledger for instant UI rendering
+      const orderRef = "MAISON-" + new Date().getFullYear() + "-" + Math.floor(1000 + Math.random() * 9000);
+      const newOrder = {
+        id: orderRef,
+        dbId: dbOrderId,
+        date: new Date().toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" }),
+        status: "Pending Approval",
+        total: total,
+        trackingNumber: "DHL-EXPRESS-" + Math.floor(100000000 + Math.random() * 900000000),
+        customerName: `${formData.firstName} ${formData.lastName}`,
+        email: formData.email,
+        phone: formData.phone,
+        address: `${formData.address}, ${formData.city}, ${formData.state} ${formData.zipCode}, ${formData.country}`,
+        items: cartItems.map((item, idx) => {
+          let img = item.product.images && item.product.images.length > 0 ? item.product.images[0].image_url : "/women_fashon.jpg";
+          if (img && !img.startsWith("http")) {
+            img = `http://127.0.0.1:8000${img.startsWith("/") ? "" : "/"}${img}`;
+          }
+          return {
+            id: `item-${idx}-${Date.now()}`,
+            name: item.product.name,
+            price: Number(item.product.base_price),
+            quantity: item.quantity,
+            image: img,
+          };
+        }),
+      };
+
+      const existingOrdersRaw = localStorage.getItem("patron_orders");
+      let existingOrders = [];
+      if (existingOrdersRaw) {
+        try { existingOrders = JSON.parse(existingOrdersRaw); } catch (e) {}
+      }
+      localStorage.setItem("patron_orders", JSON.stringify([newOrder, ...existingOrders]));
+      if (dbOrderId) {
+        localStorage.setItem("latest_completed_order_id", String(dbOrderId));
+      }
+
+      // Delete checkout draft from database upon order completion
+      const token = localStorage.getItem("adminToken");
+      const sessionId = localStorage.getItem("checkout_session_id") || "";
+      const headers: HeadersInit = {
+        Accept: "application/json",
+        "X-Session-ID": sessionId,
+      };
+      if (token) headers.Authorization = `Bearer ${token}`;
+
+      await fetch(`${apiUrl}/checkout/draft`, {
+        method: "DELETE",
+        headers,
+      });
 
       setOrderComplete(true);
       clearCart();
@@ -200,36 +411,72 @@ export default function CheckoutPage() {
             <div className="bg-white/80 backdrop-blur-md rounded-2xl border border-[#E8E2D5] shadow-sm p-6 sm:p-8">
               <form onSubmit={handleSubmit} className="space-y-8">
 
-                {/* Contact Information */}
-                <div>
-                  <h2 className="text-xl font-serif font-semibold text-[#1C1A17] mb-4 pb-2 border-b border-[#E8E2D5]">
-                    Contact Specifications
-                  </h2>
-                  <div>
-                    <label className="block text-[10px] font-bold uppercase tracking-widest text-[#8C6D2B] mb-1.5">
-                      Executive Email Address
-                    </label>
-                    <input
-                      type="email"
-                      name="email"
-                      placeholder="patron@maison.com"
-                      required
-                      value={formData.email}
-                      onChange={handleInputChange}
-                      className="w-full px-4 py-3 bg-[#FAF8F5] border border-[#E8E2D5] text-[#1C1A17] text-sm placeholder-[#9E988D] rounded-xl focus:outline-none focus:border-[#1C1A17] focus:ring-1 focus:ring-[#1C1A17] transition-all shadow-inner"
-                    />
+                {/* Section 1: Contact Information */}
+                <div className="bg-[#FAF8F5]/80 rounded-2xl p-5 border border-[#E8E2D5] space-y-4">
+                  <div className="flex items-center gap-2 pb-2 border-b border-[#E8E2D5]">
+                    <span className="w-6 h-6 rounded-full bg-[#1C1A17] text-[#D4AF37] text-xs font-bold font-mono flex items-center justify-center">1</span>
+                    <h2 className="text-base font-serif font-bold text-[#1C1A17]">
+                      Contact Specifications
+                    </h2>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                      <label className="block text-[10px] font-bold uppercase tracking-widest text-[#1C1A17] mb-1.5">
+                        Email Address <span className="text-rose-600">*</span>
+                      </label>
+                      <input
+                        type="email"
+                        name="email"
+                        placeholder="patron@maison.com"
+                        required
+                        value={formData.email}
+                        onChange={handleInputChange}
+                        className="w-full px-4 py-3 bg-white border border-[#E8E2D5] text-[#1C1A17] text-sm placeholder-[#9E988D] rounded-xl focus:outline-none focus:border-[#1C1A17] transition-all shadow-sm"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-[10px] font-bold uppercase tracking-widest text-[#1C1A17] mb-1.5">
+                        Phone Number <span className="text-rose-600">*</span>
+                      </label>
+                      <div className="flex items-center gap-2">
+                        <div className="px-3 py-3 bg-white border border-[#E8E2D5] text-[#8C6D2B] text-xs font-mono font-bold rounded-xl flex items-center gap-1 shrink-0 shadow-sm">
+                          <span>{getCountryByName(formData.country).flag}</span>
+                          <span>{getCountryByName(formData.country).code}</span>
+                          <span>({getCountryByName(formData.country).dialCode})</span>
+                        </div>
+                        <input
+                          type="text"
+                          name="phone"
+                          placeholder={getCountryByName(formData.country).phoneFormat}
+                          required
+                          value={formData.phone}
+                          onChange={(e) => {
+                            const val = e.target.value.replace(/\D/g, "");
+                            setFormData((prev) => ({ ...prev, phone: val }));
+                          }}
+                          className="w-full px-4 py-3 bg-white border border-[#E8E2D5] text-[#1C1A17] text-sm font-mono placeholder-[#9E988D] rounded-xl focus:outline-none focus:border-[#1C1A17] transition-all shadow-sm"
+                        />
+                      </div>
+                    </div>
                   </div>
                 </div>
 
-                {/* Shipping Address */}
-                <div>
-                  <h2 className="text-xl font-serif font-semibold text-[#1C1A17] mb-4 pb-2 border-b border-[#E8E2D5]">
-                    White-Glove Shipping Destination
-                  </h2>
-                  <div className="grid grid-cols-2 gap-4 mb-4">
+                {/* Section 2: Shipping Destination */}
+                <div className="bg-[#FAF8F5]/80 rounded-2xl p-5 border border-[#E8E2D5] space-y-4">
+                  <div className="flex items-center gap-2 pb-2 border-b border-[#E8E2D5]">
+                    <span className="w-6 h-6 rounded-full bg-[#1C1A17] text-[#D4AF37] text-xs font-bold font-mono flex items-center justify-center">2</span>
+                    <h2 className="text-base font-serif font-bold text-[#1C1A17]">
+                      White-Glove Shipping Destination
+                    </h2>
+                  </div>
+
+                  {/* Name Fields */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div>
-                      <label className="block text-[10px] font-bold uppercase tracking-widest text-[#8C6D2B] mb-1.5">
-                        First Name
+                      <label className="block text-[10px] font-bold uppercase tracking-widest text-[#1C1A17] mb-1.5">
+                        First Name <span className="text-rose-600">*</span>
                       </label>
                       <input
                         type="text"
@@ -238,12 +485,12 @@ export default function CheckoutPage() {
                         required
                         value={formData.firstName}
                         onChange={handleInputChange}
-                        className="w-full px-4 py-3 bg-[#FAF8F5] border border-[#E8E2D5] text-[#1C1A17] text-sm placeholder-[#9E988D] rounded-xl focus:outline-none focus:border-[#1C1A17] focus:ring-1 focus:ring-[#1C1A17] transition-all shadow-inner"
+                        className="w-full px-4 py-3 bg-white border border-[#E8E2D5] text-[#1C1A17] text-sm placeholder-[#9E988D] rounded-xl focus:outline-none focus:border-[#1C1A17] transition-all shadow-sm"
                       />
                     </div>
                     <div>
-                      <label className="block text-[10px] font-bold uppercase tracking-widest text-[#8C6D2B] mb-1.5">
-                        Last Name
+                      <label className="block text-[10px] font-bold uppercase tracking-widest text-[#1C1A17] mb-1.5">
+                        Last Name <span className="text-rose-600">*</span>
                       </label>
                       <input
                         type="text"
@@ -252,120 +499,132 @@ export default function CheckoutPage() {
                         required
                         value={formData.lastName}
                         onChange={handleInputChange}
-                        className="w-full px-4 py-3 bg-[#FAF8F5] border border-[#E8E2D5] text-[#1C1A17] text-sm placeholder-[#9E988D] rounded-xl focus:outline-none focus:border-[#1C1A17] focus:ring-1 focus:ring-[#1C1A17] transition-all shadow-inner"
+                        className="w-full px-4 py-3 bg-white border border-[#E8E2D5] text-[#1C1A17] text-sm placeholder-[#9E988D] rounded-xl focus:outline-none focus:border-[#1C1A17] transition-all shadow-sm"
                       />
                     </div>
                   </div>
 
-                  <div className="mb-4">
-                    <label className="block text-[10px] font-bold uppercase tracking-widest text-[#8C6D2B] mb-1.5">
-                      Street Address
-                    </label>
-                    <input
-                      type="text"
-                      name="address"
-                      placeholder="Avenue Montaigne 12"
-                      required
-                      value={formData.address}
-                      onChange={handleInputChange}
-                      className="w-full px-4 py-3 bg-[#FAF8F5] border border-[#E8E2D5] text-[#1C1A17] text-sm placeholder-[#9E988D] rounded-xl focus:outline-none focus:border-[#1C1A17] focus:ring-1 focus:ring-[#1C1A17] transition-all shadow-inner"
-                    />
+                  {/* Country & Street Address */}
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                    <div>
+                      <label className="block text-[10px] font-bold uppercase tracking-widest text-[#1C1A17] mb-1.5">
+                        Country <span className="text-rose-600">*</span>
+                      </label>
+                      <select
+                        name="country"
+                        required
+                        value={formData.country}
+                        onChange={handleInputChange}
+                        className="w-full px-4 py-3 bg-white border border-[#E8E2D5] text-[#1C1A17] text-sm rounded-xl focus:outline-none focus:border-[#1C1A17] transition-all shadow-sm font-medium cursor-pointer"
+                      >
+                        {COUNTRIES.map((c) => (
+                          <option key={c.code} value={c.name}>
+                            {c.flag} {c.name} ({c.dialCode})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div className="sm:col-span-2">
+                      <label className="block text-[10px] font-bold uppercase tracking-widest text-[#1C1A17] mb-1.5">
+                        Street Address <span className="text-rose-600">*</span>
+                      </label>
+                      <input
+                        type="text"
+                        name="address"
+                        placeholder="House 42, Road 11, Block D, Banani"
+                        required
+                        value={formData.address}
+                        onChange={handleInputChange}
+                        className="w-full px-4 py-3 bg-white border border-[#E8E2D5] text-[#1C1A17] text-sm placeholder-[#9E988D] rounded-xl focus:outline-none focus:border-[#1C1A17] transition-all shadow-sm"
+                      />
+                    </div>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-4 mb-4">
+                  {/* City, State & Zip */}
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                     <div>
-                      <label className="block text-[10px] font-bold uppercase tracking-widest text-[#8C6D2B] mb-1.5">
-                        City
+                      <label className="block text-[10px] font-bold uppercase tracking-widest text-[#1C1A17] mb-1.5">
+                        City <span className="text-rose-600">*</span>
                       </label>
                       <input
                         type="text"
                         name="city"
-                        placeholder="Paris"
+                        placeholder="Dhaka"
                         required
                         value={formData.city}
                         onChange={handleInputChange}
-                        className="w-full px-4 py-3 bg-[#FAF8F5] border border-[#E8E2D5] text-[#1C1A17] text-sm placeholder-[#9E988D] rounded-xl focus:outline-none focus:border-[#1C1A17] focus:ring-1 focus:ring-[#1C1A17] transition-all shadow-inner"
+                        className="w-full px-4 py-3 bg-white border border-[#E8E2D5] text-[#1C1A17] text-sm placeholder-[#9E988D] rounded-xl focus:outline-none focus:border-[#1C1A17] transition-all shadow-sm"
                       />
                     </div>
+
                     <div>
-                      <label className="block text-[10px] font-bold uppercase tracking-widest text-[#8C6D2B] mb-1.5">
-                        State / Province
+                      <label className="block text-[10px] font-bold uppercase tracking-widest text-[#1C1A17] mb-1.5">
+                        State / Division <span className="text-rose-600">*</span>
                       </label>
                       <input
                         type="text"
                         name="state"
-                        placeholder="Île-de-France"
+                        placeholder="Dhaka Division"
                         required
                         value={formData.state}
                         onChange={handleInputChange}
-                        className="w-full px-4 py-3 bg-[#FAF8F5] border border-[#E8E2D5] text-[#1C1A17] text-sm placeholder-[#9E988D] rounded-xl focus:outline-none focus:border-[#1C1A17] focus:ring-1 focus:ring-[#1C1A17] transition-all shadow-inner"
+                        className="w-full px-4 py-3 bg-white border border-[#E8E2D5] text-[#1C1A17] text-sm placeholder-[#9E988D] rounded-xl focus:outline-none focus:border-[#1C1A17] transition-all shadow-sm"
                       />
                     </div>
-                  </div>
 
-                  <div className="grid grid-cols-2 gap-4">
                     <div>
-                      <label className="block text-[10px] font-bold uppercase tracking-widest text-[#8C6D2B] mb-1.5">
-                        ZIP / Postal Code
+                      <label className="block text-[10px] font-bold uppercase tracking-widest text-[#1C1A17] mb-1.5">
+                        Postal Code <span className="text-rose-600">*</span>
                       </label>
                       <input
                         type="text"
                         name="zipCode"
-                        placeholder="75008"
+                        placeholder="1213"
                         required
                         value={formData.zipCode}
                         onChange={handleInputChange}
-                        className="w-full px-4 py-3 bg-[#FAF8F5] border border-[#E8E2D5] text-[#1C1A17] text-sm placeholder-[#9E988D] rounded-xl focus:outline-none focus:border-[#1C1A17] focus:ring-1 focus:ring-[#1C1A17] transition-all shadow-inner"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[10px] font-bold uppercase tracking-widest text-[#8C6D2B] mb-1.5">
-                        Country
-                      </label>
-                      <input
-                        type="text"
-                        name="country"
-                        placeholder="France"
-                        required
-                        value={formData.country}
-                        onChange={handleInputChange}
-                        className="w-full px-4 py-3 bg-[#FAF8F5] border border-[#E8E2D5] text-[#1C1A17] text-sm placeholder-[#9E988D] rounded-xl focus:outline-none focus:border-[#1C1A17] focus:ring-1 focus:ring-[#1C1A17] transition-all shadow-inner"
+                        className="w-full px-4 py-3 bg-white border border-[#E8E2D5] text-[#1C1A17] text-sm font-mono placeholder-[#9E988D] rounded-xl focus:outline-none focus:border-[#1C1A17] transition-all shadow-sm"
                       />
                     </div>
                   </div>
                 </div>
 
-                {/* Payment Information */}
-                <div>
-                  <h2 className="text-xl font-serif font-semibold text-[#1C1A17] mb-4 pb-2 border-b border-[#E8E2D5]">
-                    Private Payment Protocol
-                  </h2>
-                  <div className="bg-[#FAF8F5] border border-[#E8E2D5] rounded-2xl p-6 space-y-4">
-                    <div className="flex items-center gap-2">
-                      <CreditCard className="h-4 w-4 text-[#8C6D2B]" />
-                      <span className="text-xs font-bold uppercase tracking-wider text-[#1C1A17]">
-                        Encrypted Payment Card
-                      </span>
-                    </div>
+                {/* Section 3: Payment Information */}
+                <div className="bg-[#FAF8F5]/80 rounded-2xl p-5 border border-[#E8E2D5] space-y-4">
+                  <div className="flex items-center gap-2 pb-2 border-b border-[#E8E2D5]">
+                    <span className="w-6 h-6 rounded-full bg-[#1C1A17] text-[#D4AF37] text-xs font-bold font-mono flex items-center justify-center">3</span>
+                    <h2 className="text-base font-serif font-bold text-[#1C1A17]">
+                      Private Payment Protocol
+                    </h2>
+                  </div>
 
+                  <div className="space-y-4">
                     <div>
-                      <label className="block text-[10px] font-bold uppercase tracking-widest text-[#8C6D2B] mb-1.5">
-                        Card Number
+                      <label className="block text-[10px] font-bold uppercase tracking-widest text-[#1C1A17] mb-1.5">
+                        Card Number <span className="text-rose-600">*</span>
                       </label>
                       <input
                         type="text"
                         name="cardNumber"
-                        placeholder="•••• •••• •••• ••••"
+                        placeholder="4532 8912 3456 7890"
+                        maxLength={19}
                         required
                         value={formData.cardNumber}
-                        onChange={handleInputChange}
-                        className="w-full px-4 py-3 bg-white border border-[#E8E2D5] text-[#1C1A17] text-sm placeholder-[#9E988D] rounded-xl focus:outline-none focus:border-[#1C1A17] transition-all shadow-sm font-mono"
+                        onChange={(e) => {
+                          const digitsOnly = e.target.value.replace(/\D/g, "").slice(0, 16);
+                          const formatted = digitsOnly.replace(/(.{4})/g, "$1 ").trim();
+                          const updated = { ...formData, cardNumber: formatted };
+                          setFormData(updated);
+                          saveCheckoutDraft(updated);
+                        }}
+                        className="w-full px-4 py-3 bg-white border border-[#E8E2D5] text-[#1C1A17] text-sm placeholder-[#9E988D] rounded-xl focus:outline-none focus:border-[#1C1A17] transition-all shadow-sm font-mono tracking-wider"
                       />
                     </div>
 
                     <div>
-                      <label className="block text-[10px] font-bold uppercase tracking-widest text-[#8C6D2B] mb-1.5">
-                        Name on Card
+                      <label className="block text-[10px] font-bold uppercase tracking-widest text-[#1C1A17] mb-1.5">
+                        Name on Card <span className="text-rose-600">*</span>
                       </label>
                       <input
                         type="text"
@@ -380,31 +639,49 @@ export default function CheckoutPage() {
 
                     <div className="grid grid-cols-2 gap-4">
                       <div>
-                        <label className="block text-[10px] font-bold uppercase tracking-widest text-[#8C6D2B] mb-1.5">
-                          Expiration Date
+                        <label className="block text-[10px] font-bold uppercase tracking-widest text-[#1C1A17] mb-1.5">
+                          Expiration Date <span className="text-rose-600">*</span>
                         </label>
                         <input
                           type="text"
                           name="expiryDate"
                           placeholder="MM / YY"
+                          maxLength={7}
                           required
                           value={formData.expiryDate}
-                          onChange={handleInputChange}
-                          className="w-full px-4 py-3 bg-white border border-[#E8E2D5] text-[#1C1A17] text-sm placeholder-[#9E988D] rounded-xl focus:outline-none focus:border-[#1C1A17] transition-all shadow-sm font-mono text-center"
+                          onChange={(e) => {
+                            let digits = e.target.value.replace(/\D/g, "").slice(0, 4);
+                            if (digits.length >= 2) {
+                              const month = Math.min(12, Math.max(1, parseInt(digits.slice(0, 2), 10)));
+                              const formattedMonth = month < 10 ? `0${month}` : `${month}`;
+                              const year = digits.slice(2);
+                              digits = `${formattedMonth} / ${year}`;
+                            }
+                            const updated = { ...formData, expiryDate: digits };
+                            setFormData(updated);
+                            saveCheckoutDraft(updated);
+                          }}
+                          className="w-full px-4 py-3 bg-white border border-[#E8E2D5] text-[#1C1A17] text-sm placeholder-[#9E988D] rounded-xl focus:outline-none focus:border-[#1C1A17] transition-all shadow-sm font-mono text-center tracking-widest"
                         />
                       </div>
                       <div>
-                        <label className="block text-[10px] font-bold uppercase tracking-widest text-[#8C6D2B] mb-1.5">
-                          Security CVV
+                        <label className="block text-[10px] font-bold uppercase tracking-widest text-[#1C1A17] mb-1.5">
+                          Security CVV <span className="text-rose-600">*</span>
                         </label>
                         <input
                           type="text"
                           name="cvv"
-                          placeholder="•••"
+                          placeholder="123"
+                          maxLength={4}
                           required
                           value={formData.cvv}
-                          onChange={handleInputChange}
-                          className="w-full px-4 py-3 bg-white border border-[#E8E2D5] text-[#1C1A17] text-sm placeholder-[#9E988D] rounded-xl focus:outline-none focus:border-[#1C1A17] transition-all shadow-sm font-mono text-center"
+                          onChange={(e) => {
+                            const digitsOnly = e.target.value.replace(/\D/g, "").slice(0, 4);
+                            const updated = { ...formData, cvv: digitsOnly };
+                            setFormData(updated);
+                            saveCheckoutDraft(updated);
+                          }}
+                          className="w-full px-4 py-3 bg-white border border-[#E8E2D5] text-[#1C1A17] text-sm placeholder-[#9E988D] rounded-xl focus:outline-none focus:border-[#1C1A17] transition-all shadow-sm font-mono text-center tracking-widest"
                         />
                       </div>
                     </div>

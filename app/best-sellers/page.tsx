@@ -1,14 +1,17 @@
 "use client";
 
 import React, { useState, useMemo } from "react";
+import { addToWishlist } from "../common/wishlist";
 import { useRouter } from "next/navigation";
 import { BestSellerProduct, FilterState, ViewMode } from "../types/best-sellers";
-import {
-  mockBestSellers,
-  sortOptions,
-  filterOptions,
-  timeFrameStats,
-} from "../data/mockBestSellers";
+const sortOptions = [
+  { value: "rank", label: "Rank: High to Low", field: "rank", order: "asc" },
+  { value: "sales-high", label: "Sales: High to Low", field: "salesCount", order: "desc" },
+  { value: "revenue-high", label: "Revenue: High to Low", field: "revenue", order: "desc" },
+  { value: "rating-high", label: "Rating: High to Low", field: "rating", order: "desc" },
+  { value: "price-low", label: "Price: Low to High", field: "price", order: "asc" },
+  { value: "price-high", label: "Price: High to Low", field: "price", order: "desc" },
+];
 import BestSellerCard from "../components/BestSellerCard";
 import BestSellersStats from "../components/BestSellersStats";
 import BestSellersFilter from "../components/BestSellersFilter";
@@ -29,18 +32,94 @@ import {
   Gem,
 } from "lucide-react";
 import Layout from "../components/Layouts";
+import { useCart } from "../contexts/CartContext";
+import { apiUrl, adminToken } from "../common/http";
+import { useEffect } from "react";
+
+interface ApiProduct {
+  id: number;
+  name: string;
+  base_price: number;
+  stock_quantity: number;
+  category?: { id: number; name: string };
+  brand?: { id: number; name: string };
+  images?: { image_url: string }[];
+  description?: string;
+}
 
 const BestSellersPage: React.FC = () => {
   const router = useRouter();
+  const [products, setProducts] = useState<BestSellerProduct[]>([]);
+  const [categoriesList, setCategoriesList] = useState<string[]>([]);
+  const [loading, setLoading] = useState(true);
   const [filters, setFilters] = useState<FilterState>({
     categories: [],
     brands: [],
-    priceRange: [0, 1500],
+    priceRange: [0, 100000],
     ratings: [],
     tags: [],
     timeFrame: "all-time",
     availability: "all",
   });
+
+  useEffect(() => {
+    const fetchProducts = async () => {
+      try {
+        setLoading(true);
+        const token = adminToken();
+        const headers: HeadersInit = { Accept: "application/json" };
+        if (token) headers.Authorization = `Bearer ${token}`;
+
+        const [res, catRes] = await Promise.all([
+          fetch(`${apiUrl}/products`, { headers }),
+          fetch(`${apiUrl}/categories`, { headers }),
+        ]);
+
+        const data = await res.json();
+        const catData = await catRes.json();
+        const productList = data.data || data;
+        const catList = catData.data || catData;
+
+        if (Array.isArray(catList)) {
+          setCategoriesList(catList.map((c: any) => c.name));
+        }
+
+        if (Array.isArray(productList)) {
+          const mapped: BestSellerProduct[] = productList.map((p: ApiProduct, index: number) => {
+            const firstImage = p.images?.[0]?.image_url || "";
+            return {
+              id: String(p.id),
+              name: p.name,
+              brand: p.brand?.name || "Lumina",
+              price: Number(p.base_price),
+              image: firstImage,
+              category: p.category?.name || "Luxury",
+              subcategory: "Crown Curation",
+              rating: 4.9,
+              reviewCount: 25 + index * 4,
+              stock: Number(p.stock_quantity),
+              isBestseller: true,
+              isNew: false,
+              tags: ["bestseller", "canon"],
+              salesCount: 150 - index * 5,
+              revenue: Number(p.base_price) * (150 - index * 5),
+              rank: index + 1,
+              previousRank: index + 1,
+              rankChange: "same",
+              description: p.description || "",
+              variants: [],
+            };
+          });
+          setProducts(mapped);
+        }
+      } catch (err) {
+        console.error("Failed to fetch products for best sellers page:", err);
+      } finally {
+        setLoading(false);
+      }
+    };
+    fetchProducts();
+  }, []);
   const [sortBy, setSortBy] = useState<string>("rank");
   const [searchQuery, setSearchQuery] = useState("");
   const [viewMode, setViewMode] = useState<ViewMode>({ type: "ranked", columns: 3 });
@@ -48,7 +127,7 @@ const BestSellersPage: React.FC = () => {
 
   // Filter and sort products
   const filteredAndSortedProducts = useMemo(() => {
-    let filtered = mockBestSellers.filter((product) => {
+    let filtered = products.filter((product) => {
       // Search filter
       if (
         searchQuery &&
@@ -116,25 +195,46 @@ const BestSellersPage: React.FC = () => {
     });
 
     return filtered;
-  }, [filters, sortBy, searchQuery]);
+  }, [filters, sortBy, searchQuery, products]);
 
   // Calculate average rating
   const averageRating = useMemo(() => {
-    if (!mockBestSellers.length) return "5.0";
-    const total = mockBestSellers.reduce((sum, product) => sum + product.rating, 0);
-    return (total / mockBestSellers.length).toFixed(1);
-  }, []);
+    if (!products.length) return "5.0";
+    const total = products.reduce((sum, product) => sum + product.rating, 0);
+    return (total / products.length).toFixed(1);
+  }, [products]);
+
+  const { addToCart } = useCart();
 
   const handleAddToCart = (product: BestSellerProduct) => {
-    console.log("Adding to cart:", product);
+    const numericId = typeof product.id === "number"
+      ? product.id
+      : parseInt(product.id, 10) || Date.now();
+
+    addToCart({
+      id: numericId,
+      category_id: 1,
+      brand_id: 1,
+      name: product.name,
+      sku: `BEST-${numericId}`,
+      description: product.description || "",
+      base_price: product.price,
+      stock_quantity: product.stock,
+      weight: 1,
+      is_seasonal: false,
+      seasonal_start_date: new Date(),
+      seasonal_end_date: new Date(),
+      images: product.image ? [{ image_url: product.image }] : [],
+    });
   };
 
   const handleQuickView = (product: BestSellerProduct) => {
     console.log("Quick view:", product);
   };
 
-  const handleAddToWishlist = (product: BestSellerProduct) => {
-    console.log("Add to wishlist:", product);
+  const handleAddToWishlist = async (product: BestSellerProduct) => {
+    const ok = await addToWishlist(product.id);
+    if (ok) alert(`"${product.name}" added to your wishlist!`);
   };
 
   const handleClearFilters = () => {
@@ -183,6 +283,19 @@ const BestSellersPage: React.FC = () => {
     );
   }, [filters, searchQuery]);
 
+  const dynamicFilterOptions = useMemo(() => {
+    const categories = Array.from(new Set([...categoriesList, ...products.map((p) => p.category)])).filter(Boolean);
+    const brands = Array.from(new Set(products.map((p) => p.brand))).filter(Boolean);
+    const maxPrice = products.length > 0 ? Math.max(...products.map((p) => p.price)) : 100000;
+    return {
+      categories,
+      brands,
+      priceRange: { min: 0, max: maxPrice },
+      ratings: [1, 2, 3, 4, 5],
+      tags: ["bestseller", "canon", "featured"],
+    };
+  }, [products, categoriesList]);
+
   return (
     <Layout>
       <div className="min-h-screen bg-[#FAF8F5] text-[#1C1A17] font-sans antialiased selection:bg-[#C5A059] selection:text-white pb-24">
@@ -192,10 +305,14 @@ const BestSellersPage: React.FC = () => {
 
           {/* CHAMPAGNE STATS & REAL-TIME METRICS VIDEO CONTAINER */}
           <BestSellersStats
-            stats={timeFrameStats[filters.timeFrame]}
+            stats={{
+              totalSales: products.reduce((acc, p) => acc + p.salesCount, 0),
+              growth: 18.4,
+              topProduct: products[0]?.name || "Haute Couture Collection",
+            }}
             timeFrame={filters.timeFrame}
             onTimeFrameChange={handleTimeFrameChange}
-            totalProducts={mockBestSellers.length}
+            totalProducts={products.length}
             averageRating={parseFloat(averageRating)}
           />
 
@@ -247,7 +364,7 @@ const BestSellersPage: React.FC = () => {
               <div className="bg-white/80 backdrop-blur-md rounded-2xl border border-[#E8E2D5] shadow-sm p-2">
                 <BestSellersFilter
                   filters={filters}
-                  filterOptions={filterOptions}
+                  filterOptions={dynamicFilterOptions}
                   onFilterChange={setFilters}
                   onClearFilters={handleClearFilters}
                   isOpen={isFilterOpen}
@@ -281,7 +398,7 @@ const BestSellersPage: React.FC = () => {
                       </span>{" "}
                       of{" "}
                       <span className="font-serif font-bold text-[#1C1A17] text-sm">
-                        {mockBestSellers.length}
+                        {products.length}
                       </span>{" "}
                       ranked items
                     </div>

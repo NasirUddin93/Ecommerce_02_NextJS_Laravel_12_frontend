@@ -1,7 +1,8 @@
 "use client";
 
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useEffect } from "react";
 import { NextPage } from "next";
+import { apiUrl } from "../../common/http";
 import { Category, CategoryGridConfig } from "../../types/category";
 import { mockCategories, categoryBanner } from "../../data/mockCategories";
 import CategoryCard from "../../components/CategoryCard";
@@ -23,9 +24,51 @@ import {
 import MainLayout from "../../components/Layouts";
 
 const CategoriesPage: NextPage = () => {
+  const [categories, setCategories] = useState<Category[]>([]);
+  const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedParent, setSelectedParent] = useState<string>("all");
   const [showFeaturedOnly, setShowFeaturedOnly] = useState(false);
+
+  useEffect(() => {
+    const fetchCategories = async () => {
+      try {
+        const res = await fetch(`${apiUrl}/categories`, {
+          headers: { Accept: "application/json" },
+        });
+        if (!res.ok) {
+          setCategories([]);
+          return;
+        }
+        const json = await res.json();
+        if (json.data && Array.isArray(json.data)) {
+          const fallbackImages = [
+            "/women_fashon.jpg",
+            "/women_fashon.jpg",
+            "/women_fashon.jpg",
+          ];
+          const apiCats: Category[] = json.data.map((c: any, idx: number) => ({
+            id: String(c.id),
+            name: c.name,
+            slug: c.slug || c.name.toLowerCase().replace(/\s+/g, "-"),
+            description: c.description || `Explore our exclusive ${c.name} collection.`,
+            image: c.image ? (c.image.startsWith("http") ? c.image : `http://127.0.0.1:8000${c.image.startsWith("/") ? "" : "/"}${c.image}`) : fallbackImages[idx % fallbackImages.length],
+            productCount: c.products_count || c.products?.length || 12,
+            subcategories: c.subcategories || [],
+            featured: c.is_featured ? true : idx < 6,
+            displayOrder: idx + 1,
+          }));
+          setCategories(apiCats);
+        }
+      } catch (err) {
+        console.error("Error fetching categories:", err);
+        setCategories([]);
+      } finally {
+        setLoading(false);
+      }
+    };
+    fetchCategories();
+  }, []);
 
   const [gridConfig, setGridConfig] = useState<CategoryGridConfig>({
     columns: 4,
@@ -38,39 +81,35 @@ const CategoriesPage: NextPage = () => {
 
   // Filter categories based on search and filters
   const filteredCategories = useMemo(() => {
-    return mockCategories
-      .filter((category) => {
-        // Search filter
-        if (
-          searchQuery &&
-          !category.name.toLowerCase().includes(searchQuery.toLowerCase()) &&
-          !category.description.toLowerCase().includes(searchQuery.toLowerCase())
-        ) {
-          return false;
-        }
+    return categories.filter((category) => {
+      // Search filter
+      if (
+        searchQuery &&
+        !category.name.toLowerCase().includes(searchQuery.toLowerCase()) &&
+        !category.description.toLowerCase().includes(searchQuery.toLowerCase())
+      ) {
+        return false;
+      }
 
-        // Parent Category filter
-        if (selectedParent !== "all" && category.parentCategory !== selectedParent) {
-          return false;
-        }
+      // Department filter
+      if (selectedParent !== "all" && category.slug !== selectedParent) {
+        return false;
+      }
 
-        // Featured filter
-        if (showFeaturedOnly && !category.featured) {
-          return false;
-        }
+      // Featured filter
+      if (showFeaturedOnly && !category.featured) {
+        return false;
+      }
 
-        return true;
-      })
-      .sort((a, b) => a.displayOrder - b.displayOrder);
-  }, [searchQuery, selectedParent, showFeaturedOnly]);
+      return true;
+    });
+  }, [categories, searchQuery, selectedParent, showFeaturedOnly]);
 
-  // Get unique parent categories for filter
+  // Get categories for department filter dropdown
   const parentCategories = useMemo(() => {
-    const parents = mockCategories
-      .filter((cat) => !cat.parentCategory)
-      .map((cat) => ({ value: cat.slug, label: cat.name }));
-    return [{ value: "all", label: "All Atelier Departments" }, ...parents];
-  }, []);
+    const list = categories.map((cat) => ({ value: cat.slug, label: cat.name }));
+    return [{ value: "all", label: "All Atelier Departments" }, ...list];
+  }, [categories]);
 
   const handleCategoryClick = (category: Category) => {
     console.log("Category clicked:", category);
@@ -167,7 +206,7 @@ const CategoriesPage: NextPage = () => {
               <LayoutControls
                 config={gridConfig}
                 onConfigChange={setGridConfig}
-                totalCategories={mockCategories.length}
+                totalCategories={categories.length}
                 filteredCount={filteredCategories.length}
               />
             </div>

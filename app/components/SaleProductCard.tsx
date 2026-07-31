@@ -2,6 +2,7 @@ import React from 'react';
 import { SaleProduct, CountdownTimer } from '../types/sale';
 import { Star, Heart, ShoppingCart, Eye, Clock, Zap, Flame, AlertTriangle } from 'lucide-react';
 import Link from 'next/link';
+import { getImageUrl } from '../common/http';
 
 interface SaleProductCardProps {
   product: SaleProduct;
@@ -103,10 +104,18 @@ const SaleProductCard: React.FC<SaleProductCardProps> = ({
         <div className="bg-white rounded-lg shadow-sm border hover:shadow-md transition-all duration-300 group cursor-pointer">
           <div className="flex items-center p-3">
             {/* Product Image */}
-            <div className="w-16 h-16 rounded-lg overflow-hidden flex-shrink-0 mr-4">
-              <div className="w-full h-full bg-gradient-to-br from-gray-200 to-gray-300 flex items-center justify-center">
-                <span className="text-gray-600 text-xs">Image</span>
-              </div>
+            <div className="w-16 h-16 rounded-lg overflow-hidden flex-shrink-0 mr-4 border border-[#E8E2D5] bg-[#EFECE6]">
+              {product.image ? (
+                <img
+                  src={getImageUrl(product.image)}
+                  alt={product.name}
+                  className="w-full h-full object-cover object-center"
+                />
+              ) : (
+                <div className="w-full h-full bg-gradient-to-br from-gray-200 to-gray-300 flex items-center justify-center">
+                  <span className="text-gray-600 text-xs">Image</span>
+                </div>
+              )}
             </div>
 
             {/* Product Info */}
@@ -150,10 +159,18 @@ const SaleProductCard: React.FC<SaleProductCardProps> = ({
         <div className="bg-white rounded-xl shadow-sm border hover:shadow-lg transition-all duration-300 group cursor-pointer">
           <div className="flex flex-col md:flex-row">
             {/* Product Image */}
-            <div className="md:w-64 md:h-64 w-full h-48 relative flex-shrink-0">
-              <div className="w-full h-full bg-gradient-to-br from-gray-200 to-gray-300 flex items-center justify-center">
-                <span className="text-gray-600 text-sm">Product Image</span>
-              </div>
+            <div className="md:w-64 md:h-64 w-full h-48 relative flex-shrink-0 bg-[#EFECE6] overflow-hidden border-r border-[#E8E2D5]">
+              {product.image ? (
+                <img
+                  src={getImageUrl(product.image)}
+                  alt={product.name}
+                  className="w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-500"
+                />
+              ) : (
+                <div className="w-full h-full bg-gradient-to-br from-gray-200 to-gray-300 flex items-center justify-center">
+                  <span className="text-gray-600 text-sm">Product Image</span>
+                </div>
+              )}
               
               {/* Discount Badge */}
               <div className="absolute top-3 left-3">
@@ -304,9 +321,17 @@ const SaleProductCard: React.FC<SaleProductCardProps> = ({
       <div className="bg-white/90 backdrop-blur-md rounded-2xl overflow-hidden border border-[#E8E2D5] hover:border-[#C5A059] shadow-sm hover:shadow-2xl transition-all duration-500 group cursor-pointer h-full flex flex-col justify-between">
         {/* Product Image */}
         <div className="relative aspect-[4/5] bg-[#EFECE6] overflow-hidden">
-          <div className="w-full h-full bg-gradient-to-br from-[#FAF8F5] to-[#EFECE6] flex items-center justify-center">
-            <span className="text-[#9E988D] text-xs font-semibold uppercase tracking-widest">Salon Concession</span>
-          </div>
+          {product.image ? (
+            <img
+              src={getImageUrl(product.image)}
+              alt={product.name}
+              className="w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-500"
+            />
+          ) : (
+            <div className="w-full h-full bg-gradient-to-br from-[#FAF8F5] to-[#EFECE6] flex items-center justify-center">
+              <span className="text-[#9E988D] text-xs font-semibold uppercase tracking-widest">Salon Concession</span>
+            </div>
+          )}
           
           {/* Subtle Vignette Fog */}
           <div className="absolute inset-0 bg-gradient-to-t from-[#1C1A17]/40 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-500" />

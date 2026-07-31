@@ -6,6 +6,7 @@ export interface SaleProduct {
   originalPrice: number;
   image: string;
   category: string;
+  categoryId?: number | string;
   subcategory: string;
   rating: number;
   reviewCount: number;
@@ -77,4 +78,14 @@ export interface CountdownTimer {
   minutes: number;
   seconds: number;
   isEndingSoon: boolean;
+}
+
+export interface FilterOptions {
+  categories: string[];
+  brands: string[];
+  priceRange: { min: number; max: number };
+  discountRange: { min: number; max: number };
+  ratings: number[];
+  tags: string[];
+  discountType: string[];
 }

@@ -1,10 +1,18 @@
 "use client";
 
-import React, { useState, useMemo, useEffect } from "react";
+import React, { useState, useMemo, useEffect, Suspense } from "react";
 import { Product, FilterState, PaginationInfo } from "../types/shop";
-import { filterOptions, sortOptions } from "../data/mockProducts";
 import ProductCard from "../components/ProductCard";
 import FilterSidebar from "../components/FilterSidebar";
+
+const sortOptions = [
+  { value: 'featured', label: 'Featured' },
+  { value: 'newest', label: 'Newest' },
+  { value: 'price-low', label: 'Price: Low to High' },
+  { value: 'price-high', label: 'Price: High to Low' },
+  { value: 'rating', label: 'Highest Rated' },
+  { value: 'bestseller', label: 'Bestsellers' }
+];
 import {
   Search,
   SlidersHorizontal,
@@ -18,15 +26,17 @@ import {
   Crown,
   X,
 } from "lucide-react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import Layout from "../components/Layouts";
 import { apiUrl, adminToken } from "../common/http";
+import { useCart } from "../contexts/CartContext";
 
 interface ApiProduct {
   id: number;
   name: string;
   base_price: number;
   stock_quantity: number;
+  category_id?: number;
   category?: { id: number; name: string };
   brand?: { id: number; name: string };
   images?: { image_url: string }[];
@@ -34,8 +44,11 @@ interface ApiProduct {
   created_at?: string;
 }
 
-const ShopPage: React.FC = () => {
+const ShopContent: React.FC = () => {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const categoryParam = searchParams.get("category");
+
   const [allProducts, setAllProducts] = useState<Product[]>([]);
   const [loading, setLoading] = useState(true);
   const [filters, setFilters] = useState<FilterState>({
@@ -51,6 +64,36 @@ const ShopPage: React.FC = () => {
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
   const [isFilterOpen, setIsFilterOpen] = useState<boolean>(false);
 
+  const [categoriesList, setCategoriesList] = useState<string[]>([]);
+  const [apiCategoriesMap, setApiCategoriesMap] = useState<Record<string, string>>({});
+
+  // Fetch categories from API
+  useEffect(() => {
+    const fetchCategories = async () => {
+      try {
+        const res = await fetch(`${apiUrl}/categories`, {
+          headers: { Accept: "application/json" },
+        });
+        const json = await res.json();
+        const rawList = Array.isArray(json) ? json : (json.data && Array.isArray(json.data) ? json.data : []);
+        if (Array.isArray(rawList) && rawList.length > 0) {
+          const activeList = rawList.filter((c: any) => Number(c.status) === 1 || c.status === undefined);
+          const catNames = activeList.map((c: any) => c.name);
+          const catMap: Record<string, string> = {};
+          activeList.forEach((c: any) => {
+            catMap[String(c.id)] = c.name;
+            catMap[c.name.toLowerCase()] = c.name;
+          });
+          setCategoriesList(catNames);
+          setApiCategoriesMap(catMap);
+        }
+      } catch (err) {
+        console.error("Failed to fetch categories list:", err);
+      }
+    };
+    fetchCategories();
+  }, []);
+
   // Fetch products from API
   useEffect(() => {
     const fetchProducts = async () => {
@@ -65,7 +108,7 @@ const ShopPage: React.FC = () => {
         const productList = data.data || data;
 
         if (Array.isArray(productList)) {
-          const mapped: Product[] = productList.map((p: ApiProduct) => {
+          const mapped: (Product & { categoryId?: number })[] = productList.map((p: ApiProduct) => {
             const firstImage = p.images?.[0]?.image_url || "";
             return {
               id: String(p.id),
@@ -73,6 +116,7 @@ const ShopPage: React.FC = () => {
               price: Number(p.base_price),
               image: firstImage,
               category: p.category?.name || "General",
+              categoryId: p.category_id || p.category?.id,
               brand: p.brand?.name || "Unknown",
               rating: 4.5,
               reviewCount: 0,
@@ -83,6 +127,19 @@ const ShopPage: React.FC = () => {
             };
           });
           setAllProducts(mapped);
+
+          // Pre-select category if passed in URL query param
+          if (categoryParam) {
+            const matchedCategory = mapped.find(
+              (p) => String(p.categoryId) === String(categoryParam) || p.category.toLowerCase() === categoryParam.toLowerCase()
+            );
+            const categoryName = matchedCategory
+              ? matchedCategory.category
+              : (apiCategoriesMap[categoryParam] || apiCategoriesMap[categoryParam.toLowerCase()] || categoryParam);
+            if (categoryName) {
+              setFilters((prev) => ({ ...prev, category: [categoryName] }));
+            }
+          }
         }
       } catch (err) {
         console.error("Failed to fetch products:", err);
@@ -91,20 +148,22 @@ const ShopPage: React.FC = () => {
       }
     };
     fetchProducts();
-  }, []);
+  }, [categoryParam, apiCategoriesMap]);
 
-  // Derive filter options from fetched products
+  // Derive filter options from fetched categories & products
   const dynamicFilterOptions = useMemo(() => {
-    const categories = [...new Set(allProducts.map((p) => p.category))];
+    const productCategories = allProducts.map((p) => p.category);
+    // Combine fetched API categories and product categories, deduplicating
+    const combinedCategories = Array.from(new Set([...categoriesList, ...productCategories])).filter(Boolean);
     const brands = [...new Set(allProducts.map((p) => p.brand))];
     const maxPrice = allProducts.length > 0 ? Math.max(...allProducts.map((p) => p.price)) : 100000;
     return {
-      categories: categories.length > 0 ? categories : filterOptions.categories,
-      brands: brands.length > 0 ? brands : filterOptions.brands,
+      categories: combinedCategories,
+      brands: brands,
       priceRange: { min: 0, max: maxPrice },
       ratings: [1, 2, 3, 4, 5],
     };
-  }, [allProducts]);
+  }, [allProducts, categoriesList]);
 
   // Filter and sort products
   const filteredAndSortedProducts = useMemo(() => {
@@ -175,8 +234,28 @@ const ShopPage: React.FC = () => {
     setCurrentPage(1);
   }, [filters, sortBy, productsPerPage]);
 
+  const { addToCart } = useCart();
+
   const handleAddToCart = (product: Product) => {
-    console.log("Added to cart:", product);
+    const numericId = typeof product.id === "number"
+      ? product.id
+      : parseInt(product.id, 10) || Date.now();
+
+    addToCart({
+      id: numericId,
+      category_id: 1,
+      brand_id: 1,
+      name: product.name,
+      sku: `SHOP-${numericId}`,
+      description: "",
+      base_price: product.price,
+      stock_quantity: product.stock,
+      weight: 1,
+      is_seasonal: false,
+      seasonal_start_date: new Date(),
+      seasonal_end_date: new Date(),
+      images: product.image ? [{ image_url: product.image }] : [],
+    });
   };
 
   const handleQuickView = (product: Product) => {
@@ -529,4 +608,20 @@ const ShopPage: React.FC = () => {
   );
 };
 
-export default ShopPage;
+export default function ShopPage() {
+  return (
+    <Suspense
+      fallback={
+        <Layout>
+          <div className="min-h-screen bg-[#FAF8F5] text-[#1C1A17] flex items-center justify-center">
+            <div className="animate-pulse text-xs text-[#8C6D2B] uppercase tracking-widest font-bold">
+              Loading Shop...
+            </div>
+          </div>
+        </Layout>
+      }
+    >
+      <ShopContent />
+    </Suspense>
+  );
+}

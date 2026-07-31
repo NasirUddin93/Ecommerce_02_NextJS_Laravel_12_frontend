@@ -4,6 +4,7 @@ export const dynamic = "force-dynamic";
 import { useState, useEffect } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { apiUrl, adminToken, getImageUrl } from "../../common/http";
+import { toggleWishlist } from "../../common/wishlist";
 import Layout from "../../components/Layouts";
 import { useCart } from "../../contexts/CartContext";
 import {
@@ -33,6 +34,8 @@ interface ProductDetail {
   seasonal_start_date?: string;
   seasonal_end_date?: string;
   status: string;
+  category_id?: number;
+  brand_id?: number;
   category?: { id: number; name: string };
   brand?: { id: number; name: string };
   images: ProductImage[];
@@ -64,6 +67,115 @@ export default function ProductDetailPage() {
   const [quantity, setQuantity] = useState(1);
   const [isWishlisted, setIsWishlisted] = useState(false);
   const [addedToCart, setAddedToCart] = useState(false);
+
+  // Review states
+  const [canReview, setCanReview] = useState(false);
+  const [hasExistingReview, setHasExistingReview] = useState(false);
+  const [ratingInput, setRatingInput] = useState(5);
+  const [commentInput, setCommentInput] = useState("");
+  const [submittingReview, setSubmittingReview] = useState(false);
+  const [reviewNotification, setReviewNotification] = useState<{ type: "success" | "error"; message: string } | null>(null);
+
+  // Check eligibility for review
+  useEffect(() => {
+    const checkEligible = async () => {
+      try {
+        const storedUser = localStorage.getItem("adminUser");
+        let userId = "";
+        if (storedUser) {
+          try {
+            const u = JSON.parse(storedUser);
+            if (u && u.id) userId = u.id;
+          } catch (e) {}
+        }
+        const res = await fetch(`${apiUrl}/reviews/check-eligibility?product_id=${productId}&user_id=${userId}`);
+        const data = await res.json();
+        if (data.can_review) {
+          setCanReview(true);
+          if (data.existing_review) {
+            setHasExistingReview(true);
+            setRatingInput(data.existing_review.rating);
+            setCommentInput(data.existing_review.comment || "");
+          } else {
+            setHasExistingReview(false);
+          }
+        } else {
+          setCanReview(false);
+          setHasExistingReview(false);
+        }
+      } catch (err) {
+        console.error("Error checking review eligibility:", err);
+      }
+    };
+    if (productId) checkEligible();
+  }, [productId]);
+
+  const handleReviewSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSubmittingReview(true);
+    setReviewNotification(null);
+
+    try {
+      const storedUser = localStorage.getItem("adminUser");
+      let userId = 1;
+      if (storedUser) {
+        try {
+          const u = JSON.parse(storedUser);
+          if (u && u.id) userId = u.id;
+        } catch (e) {}
+      }
+
+      const reqHeaders: HeadersInit = {
+        "Content-Type": "application/json",
+        Accept: "application/json",
+      };
+      const token = adminToken();
+      if (token) {
+        reqHeaders["Authorization"] = `Bearer ${token}`;
+      }
+
+      const res = await fetch(`${apiUrl}/reviews`, {
+        method: "POST",
+        headers: reqHeaders,
+        body: JSON.stringify({
+          user_id: userId,
+          product_id: Number(productId),
+          rating: ratingInput,
+          comment: commentInput,
+        }),
+      });
+
+      const data = await res.json().catch(() => ({ message: "Server error occurred during submission." }));
+      setSubmittingReview(false);
+
+      if (!res.ok) {
+        setReviewNotification({
+          type: "error",
+          message: data.message || "Failed to post review. Verified delivered acquisition required.",
+        });
+        return;
+      }
+
+      setHasExistingReview(true);
+      setReviewNotification({
+        type: "success",
+        message: data.message || (hasExistingReview ? "Your review has been updated successfully!" : "Your patron review has been recorded!"),
+      });
+
+      // Refresh reviews list
+      const revRes = await fetch(`${apiUrl}/reviews`);
+      const revData = await revRes.json().catch(() => ({}));
+      if (revData.data) {
+        setReviews((revData.data as ReviewItem[]).filter((r) => r.product_id === Number(productId)));
+      }
+    } catch (err) {
+      setSubmittingReview(false);
+      setReviewNotification({
+        type: "error",
+        message: "Failed to connect to backend server.",
+      });
+    }
+  };
 
   // Fetch product data
   useEffect(() => {
@@ -101,6 +213,19 @@ export default function ProductDetailPage() {
               .slice(0, 4)
           );
         }
+        // Check initial wishlist status
+        if (token) {
+          try {
+            const wishRes = await fetch(`${apiUrl}/wishlists`, { headers });
+            const wishData = await wishRes.json();
+            const storedUser = localStorage.getItem("adminUser");
+            if (storedUser && wishData.data) {
+              const u = JSON.parse(storedUser);
+              const exists = wishData.data.some((w: any) => w.user_id === u.id && Number(w.product_id) === Number(productId));
+              setIsWishlisted(exists);
+            }
+          } catch (e) {}
+        }
       } catch (err) {
         console.error("Error fetching product:", err);
       } finally {
@@ -123,8 +248,12 @@ export default function ProductDetailPage() {
     setTimeout(() => setAddedToCart(false), 2000);
   };
 
-  const handleWishlist = () => {
-    setIsWishlisted(!isWishlisted);
+  const handleWishlist = async () => {
+    if (!product) return;
+    const res = await toggleWishlist(product.id);
+    if (res.success) {
+      setIsWishlisted(res.added);
+    }
   };
 
   const formatPrice = (price: number) =>
@@ -238,7 +367,7 @@ export default function ProductDetailPage() {
 
                 {/* Badges */}
                 <div className="absolute top-4 left-4 flex flex-col gap-2">
-                  {product.is_seasonal && (
+                  {Boolean(product.is_seasonal) && (
                     <span className="px-3 py-1 rounded-full bg-white/90 backdrop-blur-md text-[#8C6D2B] border border-[#C5A059]/40 text-[10px] font-bold uppercase tracking-wider shadow-sm flex items-center gap-1.5">
                       <Sparkles className="w-3 h-3" /> Seasonal
                     </span>
@@ -407,6 +536,68 @@ export default function ProductDetailPage() {
                 <span className="text-sm font-bold text-[#1C1A17]">{avgRating || 5}.0</span>
                 <span className="text-xs text-[#5A554C]">({reviews.length})</span>
               </div>
+            </div>
+
+            {/* Review Form / Eligibility Banner */}
+            <div className="mb-8 p-6 bg-white/90 backdrop-blur-md rounded-2xl border border-[#E8E2D5] shadow-sm">
+              {canReview ? (
+                <form onSubmit={handleReviewSubmit} className="space-y-4">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <h3 className="text-sm font-serif font-bold text-[#1C1A17]">
+                        {hasExistingReview ? "Edit Your Patron Review" : "Write Your Patron Review"}
+                      </h3>
+                      <p className="text-[11px] text-[#5A554C]">
+                        {hasExistingReview ? "You have already reviewed this item. Updating will replace your existing review." : "Verified Acquisition • Share your experience with this item"}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-1">
+                      {[1, 2, 3, 4, 5].map((star) => (
+                        <button
+                          key={star}
+                          type="button"
+                          onClick={() => setRatingInput(star)}
+                          className="p-1 hover:scale-110 transition-transform"
+                        >
+                          <Star className={`w-5 h-5 ${star <= ratingInput ? "fill-[#C5A059] text-[#C5A059]" : "text-gray-300"}`} />
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <textarea
+                    rows={3}
+                    value={commentInput}
+                    onChange={(e) => setCommentInput(e.target.value)}
+                    placeholder="Describe the craftsmanship, quality, and overall experience..."
+                    className="w-full bg-[#FAF8F5] border border-[#E8E2D5] rounded-xl p-3 text-xs text-[#1C1A17] focus:outline-none focus:border-[#C5A059] transition-all resize-none font-medium"
+                    required
+                  />
+
+                  {reviewNotification && (
+                    <div className={`p-3 rounded-lg text-xs font-semibold ${reviewNotification.type === "success" ? "bg-emerald-50 text-emerald-800 border border-emerald-200" : "bg-rose-50 text-rose-800 border border-rose-200"}`}>
+                      {reviewNotification.message}
+                    </div>
+                  )}
+
+                  <div className="flex justify-end">
+                    <button
+                      type="submit"
+                      disabled={submittingReview}
+                      className="px-6 py-2.5 bg-[#1C1A17] hover:bg-[#C5A059] text-white text-xs font-bold uppercase tracking-widest rounded-xl transition-all duration-300 shadow-md disabled:opacity-50"
+                    >
+                      {submittingReview ? (hasExistingReview ? "Updating Review..." : "Submitting Review...") : (hasExistingReview ? "Update Review" : "Submit Review")}
+                    </button>
+                  </div>
+                </form>
+              ) : (
+                <div className="flex items-center gap-3 text-xs text-[#5A554C]">
+                  <ShieldCheck className="w-5 h-5 text-[#8C6D2B] flex-shrink-0" />
+                  <p>
+                    <strong className="text-[#1C1A17] font-semibold">Verified Acquisition Required:</strong> Reviews are strictly reserved for patrons with a confirmed delivered order for this product.
+                  </p>
+                </div>
+              )}
             </div>
 
             {reviews.length === 0 ? (
