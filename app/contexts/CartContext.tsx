@@ -1,5 +1,6 @@
 "use client";
-import { createContext, useContext, useState, ReactNode } from 'react';
+import { createContext, useContext, useState, useEffect, ReactNode } from 'react';
+import { apiUrl } from '../common/http';
 
 export interface Product {
     id: number;
@@ -30,37 +31,95 @@ interface CartContextType {
   clearCart: () => void;
   getCartTotal: () => number;
   getCartItemsCount: () => number;
+  setCartItems: (items: CartItem[]) => void;
 }
 
 const CartContext = createContext<CartContextType | undefined>(undefined);
 
 export function CartProvider({ children }: { children: ReactNode }) {
-  const [cartItems, setCartItems] = useState<CartItem[]>([]);
+  const [cartItems, setCartItemsState] = useState<CartItem[]>([]);
+  const [isLoaded, setIsLoaded] = useState(false);
+
+  // 1. Restore cart items on initial client mount from localStorage & backend draft
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+
+    const restoreCart = async () => {
+      let initialCart: CartItem[] = [];
+      const stored = localStorage.getItem('shopping_cart_items');
+      if (stored) {
+        try {
+          initialCart = JSON.parse(stored);
+        } catch (e) {}
+      }
+
+      // Check backend draft cart items if user/session exists
+      const sessionId = localStorage.getItem('checkout_session_id');
+      const token = localStorage.getItem('adminToken');
+      if (sessionId || token) {
+        try {
+          const headers: HeadersInit = { Accept: 'application/json' };
+          if (sessionId) headers['X-Session-ID'] = sessionId;
+          if (token) headers.Authorization = `Bearer ${token}`;
+
+          const res = await fetch(`${apiUrl}/checkout/draft`, { headers });
+          const data = await res.json();
+          if (res.ok && data.data && Array.isArray(data.data.cart_items) && data.data.cart_items.length > 0) {
+            initialCart = data.data.cart_items;
+          }
+        } catch (e) {}
+      }
+
+      setCartItemsState(initialCart);
+      setIsLoaded(true);
+    };
+
+    restoreCart();
+  }, []);
+
+  // 2. Persist cart changes to localStorage & backend
+  const updateAndPersistCart = (newItems: CartItem[]) => {
+    setCartItemsState(newItems);
+    if (typeof window !== 'undefined') {
+      localStorage.setItem('shopping_cart_items', JSON.stringify(newItems));
+    }
+  };
 
   const addToCart = (product: Product) => {
-    // Ensure base_price is a number
     const productWithNumberPrice = {
       ...product,
       base_price: Number(product.base_price)
     };
 
-    setCartItems(prevItems => {
+    setCartItemsState(prevItems => {
       const existingItem = prevItems.find(item => item.product.id === product.id);
+      let updated: CartItem[];
       
       if (existingItem) {
-        return prevItems.map(item =>
+        updated = prevItems.map(item =>
           item.product.id === product.id
             ? { ...item, quantity: item.quantity + 1 }
             : item
         );
       } else {
-        return [...prevItems, { product: productWithNumberPrice, quantity: 1 }];
+        updated = [...prevItems, { product: productWithNumberPrice, quantity: 1 }];
       }
+
+      if (typeof window !== 'undefined') {
+        localStorage.setItem('shopping_cart_items', JSON.stringify(updated));
+      }
+      return updated;
     });
   };
 
   const removeFromCart = (productId: number) => {
-    setCartItems(prevItems => prevItems.filter(item => item.product.id !== productId));
+    setCartItemsState(prevItems => {
+      const updated = prevItems.filter(item => item.product.id !== productId);
+      if (typeof window !== 'undefined') {
+        localStorage.setItem('shopping_cart_items', JSON.stringify(updated));
+      }
+      return updated;
+    });
   };
 
   const updateQuantity = (productId: number, quantity: number) => {
@@ -68,17 +127,24 @@ export function CartProvider({ children }: { children: ReactNode }) {
       removeFromCart(productId);
       return;
     }    
-    setCartItems(prevItems =>
-      prevItems.map(item =>
+    setCartItemsState(prevItems => {
+      const updated = prevItems.map(item =>
         item.product.id === productId
           ? { ...item, quantity }
           : item
-      )
-    );
+      );
+      if (typeof window !== 'undefined') {
+        localStorage.setItem('shopping_cart_items', JSON.stringify(updated));
+      }
+      return updated;
+    });
   };
 
   const clearCart = () => {
-    setCartItems([]);
+    setCartItemsState([]);
+    if (typeof window !== 'undefined') {
+      localStorage.removeItem('shopping_cart_items');
+    }
   };
 
   const getCartTotal = () => {
@@ -92,6 +158,10 @@ export function CartProvider({ children }: { children: ReactNode }) {
     return cartItems.reduce((total, item) => total + item.quantity, 0);
   };
 
+  const setCartItems = (items: CartItem[]) => {
+    updateAndPersistCart(items);
+  };
+
   return (
     <CartContext.Provider
       value={{
@@ -102,6 +172,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
         clearCart,
         getCartTotal,
         getCartItemsCount,
+        setCartItems,
       }}
     >
       {children}

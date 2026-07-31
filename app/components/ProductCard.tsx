@@ -7,10 +7,11 @@ interface ProductCardProps {
   product: Product;
   onAddToCart: (product: Product) => void;
   onQuickView: (product: Product) => void;
+  onAddToWishlist?: (product: Product) => void;
   viewMode?: 'grid' | 'list';
 }
 
-const ProductCard: React.FC<ProductCardProps> = ({ product, onAddToCart, onQuickView, viewMode = 'grid' }) => {
+const ProductCard: React.FC<ProductCardProps> = ({ product, onAddToCart, onQuickView, onAddToWishlist, viewMode = 'grid' }) => {
   const renderStars = (rating: number) => {
     return Array.from({ length: 5 }).map((_, index) => (
       <Star
@@ -201,6 +202,10 @@ const ProductCard: React.FC<ProductCardProps> = ({ product, onAddToCart, onQuick
               <Eye className="w-4 h-4" />
             </button>
             <button
+              onClick={(e) => {
+                e.stopPropagation();
+                if (onAddToWishlist) onAddToWishlist(product);
+              }}
               className="bg-white text-[#1C1A17] rounded-full p-3 shadow-xl hover:bg-rose-600 hover:text-white transition-all transform hover:scale-110"
               title="Wishlist"
             >

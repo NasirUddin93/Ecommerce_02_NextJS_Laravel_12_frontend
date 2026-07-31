@@ -4,7 +4,7 @@ export interface Category {
   slug: string;
   description: string;
   image: string;
-  bannerImage: string;
+  bannerImage?: string;
   productCount: number;
   subcategories: Subcategory[];
   featured: boolean;

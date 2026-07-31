@@ -1,8 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import Link from "next/link";
 import Layout from "../components/Layouts";
+import { apiUrl } from "../common/http";
 import {
   Crown,
   ShoppingBag,
@@ -15,10 +16,12 @@ import {
   ChevronRight,
   Package,
   Sparkles,
+  Star,
 } from "lucide-react";
 
 interface OrderItem {
   id: string;
+  productId?: number | string;
   name: string;
   price: number;
   quantity: number;
@@ -28,55 +31,191 @@ interface OrderItem {
 interface Order {
   id: string;
   date: string;
-  status: "Dispatched" | "In Atelier Curation" | "Delivered";
+  status: "Dispatched" | "In Atelier Curation" | "Delivered" | string;
+  subtotal: number;
+  shippingFee: number;
   total: number;
   trackingNumber: string;
   items: OrderItem[];
+  customerName?: string;
+  email?: string;
+  phone?: string;
+  address?: string;
 }
 
 export default function OrdersPage() {
-  // Sample patron orders state
-  const [orders] = useState<Order[]>([
-    {
-      id: "MAISON-2026-8941",
-      date: "July 18, 2026",
-      status: "Dispatched",
-      total: 2695.0,
-      trackingNumber: "DHL-EXPRESS-992014812",
-      items: [
-        {
-          id: "item-1",
-          name: "Silk Monogram Trench Coat",
-          price: 2450.0,
-          quantity: 1,
-          image: "/women_fashon.jpg",
-        },
-        {
-          id: "item-2",
-          name: "Handcrafted Silk Pocket Square",
-          price: 245.0,
-          quantity: 1,
-          image: "/men_fashon.jpg",
-        },
-      ],
-    },
-    {
-      id: "MAISON-2026-7410",
-      date: "June 02, 2026",
-      status: "Delivered",
-      total: 1850.0,
-      trackingNumber: "FEDEX-VIP-330192831",
-      items: [
-        {
-          id: "item-3",
-          name: "Tailored Italian Cashmere Blazer",
-          price: 1850.0,
-          quantity: 1,
-          image: "/men_fashon.jpg",
-        },
-      ],
-    },
-  ]);
+  const [orders, setOrders] = useState<Order[]>([]);
+
+  // Review Modal state
+  const [reviewModalItem, setReviewModalItem] = useState<{ productId: number | string; name: string } | null>(null);
+  const [isEditingModal, setIsEditingModal] = useState(false);
+  const [rating, setRating] = useState(5);
+  const [comment, setComment] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+
+  const openReviewModal = async (productId: number | string, name: string) => {
+    setReviewModalItem({ productId, name });
+    setRating(5);
+    setComment("");
+    setIsEditingModal(false);
+
+    try {
+      const storedUser = localStorage.getItem("adminUser");
+      let userId = "";
+      if (storedUser) {
+        try {
+          const u = JSON.parse(storedUser);
+          if (u && u.id) userId = u.id;
+        } catch (e) {}
+      }
+      const res = await fetch(`${apiUrl}/reviews/check-eligibility?product_id=${productId}&user_id=${userId}`);
+      const data = await res.json();
+      if (data.existing_review) {
+        setIsEditingModal(true);
+        setRating(data.existing_review.rating);
+        setComment(data.existing_review.comment || "");
+      }
+    } catch (err) {
+      console.error("Error fetching existing review:", err);
+    }
+  };
+
+  const handleReviewSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!reviewModalItem) return;
+    setSubmitting(true);
+
+    try {
+      const storedUser = localStorage.getItem("adminUser");
+      let userId = 1;
+      if (storedUser) {
+        try {
+          const u = JSON.parse(storedUser);
+          if (u && u.id) userId = u.id;
+        } catch (e) {}
+      }
+
+      const reqHeaders: HeadersInit = {
+        "Content-Type": "application/json",
+        Accept: "application/json",
+      };
+      const token = localStorage.getItem("adminToken");
+      if (token) {
+        reqHeaders["Authorization"] = `Bearer ${token}`;
+      }
+
+      const res = await fetch(`${apiUrl}/reviews`, {
+        method: "POST",
+        headers: reqHeaders,
+        body: JSON.stringify({
+          user_id: userId,
+          product_id: Number(reviewModalItem.productId),
+          rating: rating,
+          comment: comment,
+        }),
+      });
+
+      const json = await res.json();
+      setSubmitting(false);
+
+      if (res.ok) {
+        alert("🎉 Thank you! Your review for " + reviewModalItem.name + " has been recorded.");
+        setReviewModalItem(null);
+        setComment("");
+        setRating(5);
+      } else {
+        alert("❌ Error submitting review: " + (json.message || "Operation failed"));
+      }
+    } catch (err) {
+      setSubmitting(false);
+      console.error("Error posting review:", err);
+      alert("Error posting review. Please check server connection.");
+    }
+  };
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+
+    const fetchDatabaseOrders = async () => {
+      try {
+        const token = localStorage.getItem("adminToken");
+        const storedUser = localStorage.getItem("adminUser");
+        let userIdParam = "";
+        if (storedUser) {
+          try {
+            const u = JSON.parse(storedUser);
+            if (u && u.id) userIdParam = `?user_id=${u.id}`;
+          } catch (e) {}
+        }
+
+        const headers: HeadersInit = { Accept: "application/json" };
+        if (token) headers.Authorization = `Bearer ${token}`;
+
+        const res = await fetch(`${apiUrl}/orders/user-orders${userIdParam}`, { headers });
+        const json = await res.json();
+
+        if (res.ok && json.data && Array.isArray(json.data) && json.data.length > 0) {
+          const latestDbOrder = json.data[0];
+
+          let localItems: OrderItem[] = [];
+          const stored = localStorage.getItem("patron_orders");
+          if (stored) {
+            try {
+              const parsed = JSON.parse(stored);
+              if (Array.isArray(parsed) && parsed.length > 0) {
+                localItems = parsed[0].items || [];
+              }
+            } catch (e) {}
+          }
+
+          const dbItems = (latestDbOrder.items || []).map((it: any, idx: number) => {
+            const prod = it.product || {};
+            let img = prod.images && prod.images.length > 0 ? prod.images[0].image_url : "/women_fashon.jpg";
+            if (img && !img.startsWith("http")) {
+              img = `http://127.0.0.1:8000${img.startsWith("/") ? "" : "/"}${img}`;
+            }
+            return {
+              id: `item-${it.id || idx}`,
+              productId: it.product_id || prod.id || 1,
+              name: prod.name || "Masterwork Item",
+              price: Number(it.price_at_purchase || it.price || prod.base_price || 0),
+              quantity: it.quantity || 1,
+              image: img,
+            };
+          });
+
+          const finalItems = dbItems.length > 0 ? dbItems : localItems;
+          const computedSubtotal = finalItems.reduce((acc: number, item: OrderItem) => acc + item.price * item.quantity, 0);
+          const rawTotal = Number(latestDbOrder.final_amount || latestDbOrder.total_amount || 0);
+          const computedFee = Number(latestDbOrder.shipping_fee || (rawTotal - computedSubtotal > 0 ? rawTotal - computedSubtotal : computedSubtotal * 0.1));
+
+          const formattedDbOrder: Order = {
+            id: latestDbOrder.order_code ? `MAISON-${latestDbOrder.order_code}` : `MAISON-2026-${latestDbOrder.id}`,
+            date: new Date(latestDbOrder.created_at || Date.now()).toLocaleDateString("en-US", {
+              month: "long",
+              day: "numeric",
+              year: "numeric",
+            }),
+            status: latestDbOrder.status === "pending" ? "Pending Approval" : latestDbOrder.status,
+            subtotal: computedSubtotal,
+            shippingFee: computedFee,
+            total: rawTotal || (computedSubtotal + computedFee),
+            trackingNumber: `DHL-EXPRESS-${latestDbOrder.id}992014`,
+            items: finalItems,
+          };
+
+          setOrders([formattedDbOrder]);
+          return;
+        }
+      } catch (err) {
+        console.error("Error fetching database orders:", err);
+      }
+
+      setOrders([]);
+    };
+
+    fetchDatabaseOrders();
+  }, []);
 
   return (
     <Layout>
@@ -193,7 +332,13 @@ export default function OrdersPage() {
                         <div className="flex items-center gap-4">
                           <div className="w-16 h-20 bg-[#EFECE6] rounded-xl border border-[#E8E2D5] overflow-hidden flex-shrink-0">
                             <img
-                              src={item.image}
+                              src={
+                                item.image
+                                  ? item.image.startsWith("http")
+                                    ? item.image
+                                    : `http://127.0.0.1:8000${item.image.startsWith("/") ? "" : "/"}${item.image}`
+                                  : "/women_fashon.jpg"
+                              }
                               alt={item.name}
                               className="w-full h-full object-cover object-center"
                             />
@@ -212,10 +357,20 @@ export default function OrdersPage() {
                           </div>
                         </div>
 
-                        <div className="text-right">
+                        <div className="text-right flex flex-col items-end gap-2">
                           <span className="font-mono font-bold text-sm text-[#1C1A17]">
                             ${item.price.toFixed(2)}
                           </span>
+
+                          {(order.status.toLowerCase().includes("delivered") || order.status.toLowerCase().includes("completed")) && (
+                            <button
+                              onClick={() => openReviewModal(item.productId || 1, item.name)}
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#FAF8F5] hover:bg-[#1C1A17] text-[#8C6D2B] hover:text-[#D4AF37] border border-[#C5A059]/40 rounded-lg text-[10px] font-bold uppercase tracking-wider transition-all duration-300 shadow-xs"
+                            >
+                              <Star className="w-3.5 h-3.5 fill-[#C5A059] text-[#C5A059]" />
+                              <span>Review / Edit</span>
+                            </button>
+                          )}
                         </div>
                       </div>
                     ))}
@@ -242,13 +397,23 @@ export default function OrdersPage() {
                       </button>
                     </div>
 
-                    <div className="text-right">
-                      <span className="text-[10px] text-[#7A7468] uppercase font-bold tracking-widest block -mb-1">
-                        Total Valuation
-                      </span>
-                      <span className="font-serif font-bold text-xl text-[#1C1A17]">
-                        ${order.total.toFixed(2)}
-                      </span>
+                    <div className="text-right space-y-1">
+                      <div className="flex items-center justify-end gap-6 text-xs text-[#7A7468]">
+                        <span>Items Subtotal:</span>
+                        <span className="font-mono font-bold text-[#1C1A17]">${order.subtotal.toFixed(2)}</span>
+                      </div>
+                      <div className="flex items-center justify-end gap-6 text-xs text-[#7A7468]">
+                        <span>Shipping & Protocol Fee (10%):</span>
+                        <span className="font-mono font-bold text-[#8C6D2B]">+${order.shippingFee.toFixed(2)}</span>
+                      </div>
+                      <div className="pt-2 border-t border-[#E8E2D5] flex items-center justify-end gap-6">
+                        <span className="text-[10px] text-[#7A7468] uppercase font-bold tracking-widest">
+                          Total Valuation
+                        </span>
+                        <span className="font-serif font-bold text-2xl text-[#1C1A17]">
+                          ${order.total.toFixed(2)}
+                        </span>
+                      </div>
                     </div>
                   </div>
 
@@ -264,6 +429,79 @@ export default function OrdersPage() {
               <span>All acquisitions certified with Maison Passkey Authenticity</span>
             </div>
           </div>
+
+          {/* Review Modal */}
+          {reviewModalItem && (
+            <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4 animate-in fade-in duration-200">
+              <div className="bg-[#FAF8F5] border border-[#E8E2D5] rounded-2xl max-w-md w-full p-6 shadow-2xl space-y-6">
+                <div className="flex justify-between items-start border-b border-[#E8E2D5] pb-4">
+                  <div>
+                    <span className="text-[9px] font-bold uppercase tracking-[0.2em] text-[#8C6D2B]">
+                      {isEditingModal ? "Edit Existing Review" : "Patron Feedback"}
+                    </span>
+                    <h3 className="text-xl font-serif text-[#1C1A17] line-clamp-1">{reviewModalItem.name}</h3>
+                  </div>
+                  <button
+                    onClick={() => setReviewModalItem(null)}
+                    className="text-gray-400 hover:text-[#1C1A17] text-lg font-bold"
+                  >
+                    ✕
+                  </button>
+                </div>
+
+                <form onSubmit={handleReviewSubmit} className="space-y-4">
+                  <div>
+                    <label className="block text-[10px] font-bold uppercase tracking-wider text-[#8C6D2B] mb-2">
+                      Star Rating
+                    </label>
+                    <div className="flex items-center gap-2">
+                      {[1, 2, 3, 4, 5].map((star) => (
+                        <button
+                          key={star}
+                          type="button"
+                          onClick={() => setRating(star)}
+                          className="p-1.5 hover:scale-110 transition-transform"
+                        >
+                          <Star className={`w-6 h-6 ${star <= rating ? "fill-[#C5A059] text-[#C5A059]" : "text-gray-300"}`} />
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-[10px] font-bold uppercase tracking-wider text-[#8C6D2B] mb-2">
+                      Review Comment
+                    </label>
+                    <textarea
+                      rows={4}
+                      required
+                      value={comment}
+                      onChange={(e) => setComment(e.target.value)}
+                      placeholder="Share your experience with this delivered masterpiece..."
+                      className="w-full bg-white border border-[#E8E2D5] rounded-xl p-3 text-xs text-[#1C1A17] focus:outline-none focus:border-[#C5A059] transition-all resize-none font-medium"
+                    />
+                  </div>
+
+                  <div className="flex justify-end gap-3 pt-4 border-t border-[#E8E2D5]">
+                    <button
+                      type="button"
+                      onClick={() => setReviewModalItem(null)}
+                      className="px-5 py-2.5 border border-[#E8E2D5] text-[#1C1A17] hover:bg-[#FAF8F5] text-xs font-bold uppercase tracking-wider rounded-xl transition-all"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={submitting}
+                      className="px-6 py-2.5 bg-[#1C1A17] hover:bg-[#C5A059] text-white text-xs font-bold uppercase tracking-wider rounded-xl transition-all disabled:opacity-50 shadow-md"
+                    >
+                      {submitting ? (isEditingModal ? "Updating..." : "Submitting...") : (isEditingModal ? "Update Review" : "Submit Review")}
+                    </button>
+                  </div>
+                </form>
+              </div>
+            </div>
+          )}
 
         </main>
       </div>

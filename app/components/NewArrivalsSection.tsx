@@ -1,17 +1,53 @@
 "use client";
 
-import React from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Sparkles, Clock, ArrowRight, ShoppingCart, Eye } from "lucide-react";
-import { mockNewArrivals } from "../data/mockNewArrivals";
 import { useCart } from "../contexts/CartContext";
+import { apiUrl } from "../common/http";
+
+interface ProductItem {
+  id: string;
+  name: string;
+  brand: string;
+  category: string;
+  price: number;
+  image?: string;
+  description?: string;
+  stock: number;
+}
 
 export default function NewArrivalsSection() {
   const { addToCart } = useCart();
   const router = useRouter();
-  // Display top 3 recent arrivals
-  const recentArrivals = mockNewArrivals.slice(0, 3);
+  const [products, setProducts] = useState<ProductItem[]>([]);
+
+  useEffect(() => {
+    const fetchProducts = async () => {
+      try {
+        const res = await fetch(`${apiUrl}/products`);
+        const json = await res.json();
+        const list = json.data || json;
+        if (Array.isArray(list)) {
+          const mapped = list.slice(0, 3).map((p: any) => ({
+            id: String(p.id),
+            name: p.name,
+            brand: p.brand?.name || "Lumina",
+            category: p.category?.name || "General",
+            price: Number(p.base_price),
+            image: p.images?.[0]?.image_url || "",
+            description: p.description || "",
+            stock: Number(p.stock_quantity),
+          }));
+          setProducts(mapped);
+        }
+      } catch (err) {
+        console.error("Failed to fetch new arrivals:", err);
+      }
+    };
+    fetchProducts();
+  }, []);
 
   return (
     <section className="py-20 relative overflow-hidden border-t border-[#E8E2D5] bg-white">
@@ -64,16 +100,20 @@ export default function NewArrivalsSection() {
 
         {/* Product Cards Grid */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-8">
-          {recentArrivals.map((product) => (
+          {products.map((product) => (
             <div
               key={product.id}
               onClick={() => router.push(`/products/${product.id}`)}
               className="floating-card bg-white rounded-2xl border border-[#E8E2D5] shadow-sm hover:shadow-xl transition-all duration-300 overflow-hidden flex flex-col group cursor-pointer"
             >
               <div className="relative aspect-square bg-[#FAF8F5] overflow-hidden flex items-center justify-center p-6 border-b border-[#E8E2D5]">
-                <div className="text-xs font-bold uppercase tracking-widest text-[#9E988D]">
-                  {product.brand}
-                </div>
+                {product.image ? (
+                  <img src={product.image} alt={product.name} className="w-full h-full object-cover rounded-xl" />
+                ) : (
+                  <div className="text-xs font-bold uppercase tracking-widest text-[#9E988D]">
+                    {product.brand}
+                  </div>
+                )}
 
                 {/* Badge */}
                 <div className="absolute top-3 left-3 flex flex-col gap-1">
@@ -94,7 +134,7 @@ export default function NewArrivalsSection() {
                         category_id: 1,
                         brand_id: 1,
                         sku: `SKU-${product.id}`,
-                        description: product.description,
+                        description: product.description || "",
                         stock_quantity: product.stock,
                         weight: 1,
                         is_seasonal: false,
@@ -138,24 +178,11 @@ export default function NewArrivalsSection() {
                   <button
                     onClick={(e) => {
                       e.stopPropagation();
-                      addToCart({
-                        id: Number(product.id) || 101,
-                        name: product.name,
-                        base_price: product.price,
-                        category_id: 1,
-                        brand_id: 1,
-                        sku: `SKU-${product.id}`,
-                        description: product.description,
-                        stock_quantity: product.stock,
-                        weight: 1,
-                        is_seasonal: false,
-                        seasonal_start_date: new Date(),
-                        seasonal_end_date: new Date(),
-                      });
+                      router.push(`/products/${product.id}`);
                     }}
-                    className="px-4 py-2 bg-[#1C1A17] hover:bg-[#C5A059] text-white text-[10px] font-bold uppercase tracking-wider rounded-lg transition-colors shadow-sm"
+                    className="text-xs font-bold uppercase tracking-wider text-[#8C6D2B] hover:text-[#1C1A17] transition-colors"
                   >
-                    Add to Cart
+                    Details &rarr;
                   </button>
                 </div>
               </div>

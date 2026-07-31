@@ -39,9 +39,17 @@ const CategoryCard: React.FC<CategoryCardProps> = ({
       {/* Category Artwork Image */}
       <div className="relative overflow-hidden">
         <div className={imageClasses}>
-          <div className="w-full h-full flex items-center justify-center p-4">
-            <span className="text-[#9E988D] text-xs font-semibold uppercase tracking-widest text-center">{category.name} Gallery</span>
-          </div>
+          {category.image ? (
+            <img
+              src={category.image}
+              alt={category.name}
+              className="w-full h-full object-cover object-center group-hover:scale-110 transition-transform duration-700"
+            />
+          ) : (
+            <div className="w-full h-full flex items-center justify-center p-4">
+              <span className="text-[#9E988D] text-xs font-semibold uppercase tracking-widest text-center">{category.name} Gallery</span>
+            </div>
+          )}
         </div>
         
         {/* Ambient Fog Overlay */}
@@ -92,7 +100,7 @@ const CategoryCard: React.FC<CategoryCardProps> = ({
           )}
           
           {/* Subcategories Tags */}
-          {category.subcategories.length > 0 && (
+          {category.subcategories && category.subcategories.length > 0 && (
             <div className="flex flex-wrap gap-1.5 mb-4">
               {category.subcategories.slice(0, 3).map(subcategory => (
                 <span

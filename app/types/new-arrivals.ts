@@ -54,3 +54,11 @@ export interface ViewMode {
   type: 'grid' | 'list' | 'masonry';
   columns: number;
 }
+
+export interface FilterOptions {
+  categories: string[];
+  brands: string[];
+  priceRange: { min: number; max: number };
+  ratings: number[];
+  tags: string[];
+}

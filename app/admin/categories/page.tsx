@@ -12,7 +12,15 @@ interface Category {
   name: string;
   description: string;
   status: number | string;
+  image?: string | null;
 }
+
+const getImageUrl = (imagePath?: string | null) => {
+  if (!imagePath) return null;
+  if (imagePath.startsWith("http")) return imagePath;
+  const baseUrl = apiUrl.replace(/\/api\/?$/, "");
+  return `${baseUrl}${imagePath.startsWith("/") ? "" : "/"}${imagePath}`;
+};
 
 export default function CategoriesPage() {
   const [categories, setCategories] = useState<Category[]>([]);
@@ -22,6 +30,8 @@ export default function CategoriesPage() {
   // View & Edit Modal States
   const [viewCategory, setViewCategory] = useState<Category | null>(null);
   const [editCategory, setEditCategory] = useState<Category | null>(null);
+  const [editImageFile, setEditImageFile] = useState<File | null>(null);
+  const [editImagePreview, setEditImagePreview] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
   // Pagination states
@@ -83,18 +93,22 @@ export default function CategoriesPage() {
 
     try {
       setSaving(true);
+      const formData = new FormData();
+      formData.append("name", editCategory.name);
+      formData.append("description", editCategory.description || "");
+      formData.append("status", String(editCategory.status));
+      formData.append("_method", "PUT");
+      if (editImageFile) {
+        formData.append("image", editImageFile);
+      }
+
       const res = await fetch(`${apiUrl}/categories/${editCategory.id}`, {
-        method: "PUT",
+        method: "POST",
         headers: {
-          "Content-Type": "application/json",
           Accept: "application/json",
           Authorization: `Bearer ${adminToken()}`,
         },
-        body: JSON.stringify({
-          name: editCategory.name,
-          description: editCategory.description,
-          status: Number(editCategory.status),
-        }),
+        body: formData,
       });
 
       const result = await res.json();
@@ -106,6 +120,8 @@ export default function CategoriesPage() {
           prev.map((c) => (c.id === editCategory.id ? { ...c, ...updated } : c))
         );
         setEditCategory(null);
+        setEditImageFile(null);
+        setEditImagePreview(null);
       } else {
         alert("❌ Error updating category: " + (result.message || "Failed to update"));
       }
@@ -181,6 +197,7 @@ export default function CategoriesPage() {
                 <thead>
                   <tr className="border-b border-[#E8E2D5] text-[#8C6D2B] font-bold uppercase tracking-widest text-[10px] bg-[#FAF8F5]">
                     <th className="px-6 py-4">ID</th>
+                    <th className="px-6 py-4">Thumbnail</th>
                     <th className="px-6 py-4">Name</th>
                     <th className="px-6 py-4">Description</th>
                     <th className="px-6 py-4">Status</th>
@@ -194,6 +211,19 @@ export default function CategoriesPage() {
                       className="hover:bg-[#FFFDF9] transition-colors"
                     >
                       <td className="px-6 py-4 font-mono font-bold text-[#8C6D2B]">#{category.id}</td>
+                      <td className="px-6 py-4">
+                        {category.image ? (
+                          <img
+                            src={getImageUrl(category.image)!}
+                            alt={category.name}
+                            className="w-10 h-10 rounded-lg object-cover border border-[#E8E2D5] shadow-xs"
+                          />
+                        ) : (
+                          <div className="w-10 h-10 rounded-lg bg-[#FAF8F5] border border-[#E8E2D5] flex items-center justify-center text-[#9E988D] text-[10px] font-bold">
+                            N/A
+                          </div>
+                        )}
+                      </td>
                       <td className="px-6 py-4 font-serif font-semibold text-[#1C1A17]">{category.name}</td>
                       <td className="px-6 py-4 text-[#5A554C] max-w-xs truncate">{category.description || "N/A"}</td>
                       <td className="px-6 py-4">
@@ -217,7 +247,11 @@ export default function CategoriesPage() {
                             👁
                           </button>
                           <button
-                            onClick={() => setEditCategory(category)}
+                            onClick={() => {
+                              setEditCategory(category);
+                              setEditImageFile(null);
+                              setEditImagePreview(category.image ? getImageUrl(category.image) : null);
+                            }}
                             className="p-1.5 rounded-lg border border-[#E8E2D5] text-[#1C1A17] hover:border-[#C5A059] hover:bg-[#FAF8F5] transition-all"
                             title="Edit Category"
                           >
@@ -270,6 +304,15 @@ export default function CategoriesPage() {
               </div>
 
               <div className="space-y-3 text-xs">
+                {viewCategory.image && (
+                  <div className="flex justify-center py-2">
+                    <img
+                      src={getImageUrl(viewCategory.image)!}
+                      alt={viewCategory.name}
+                      className="w-32 h-32 rounded-xl object-cover border border-[#E8E2D5] shadow-md"
+                    />
+                  </div>
+                )}
                 <div className="flex justify-between py-2 border-b border-[#E8E2D5]">
                   <span className="text-[#5A554C]">Category ID</span>
                   <span className="font-mono font-bold text-[#8C6D2B]">#{viewCategory.id}</span>
@@ -312,7 +355,11 @@ export default function CategoriesPage() {
                   <h3 className="text-xl font-serif text-[#1C1A17]">Category #{editCategory.id}</h3>
                 </div>
                 <button
-                  onClick={() => setEditCategory(null)}
+                  onClick={() => {
+                    setEditCategory(null);
+                    setEditImageFile(null);
+                    setEditImagePreview(null);
+                  }}
                   className="text-gray-400 hover:text-[#1C1A17] text-lg font-bold"
                 >
                   ✕
@@ -343,6 +390,54 @@ export default function CategoriesPage() {
                     onChange={(e) => setEditCategory({ ...editCategory, description: e.target.value })}
                     className="w-full p-3 bg-white border border-[#E8E2D5] text-[#1C1A17] rounded-xl focus:outline-none focus:border-[#1C1A17]"
                   />
+                </div>
+
+                <div>
+                  <label className="block text-[#8C6D2B] font-bold uppercase tracking-wider mb-1 text-[10px]">
+                    Thumbnail Image
+                  </label>
+                  {editImagePreview ? (
+                    <div className="flex items-center gap-3">
+                      <img
+                        src={editImagePreview}
+                        alt="Preview"
+                        className="w-16 h-16 rounded-xl object-cover border border-[#E8E2D5]"
+                      />
+                      <label className="px-3 py-1.5 bg-white border border-[#E8E2D5] hover:bg-[#FAF8F5] text-[10px] font-bold uppercase tracking-wider text-[#1C1A17] rounded-lg cursor-pointer transition-all">
+                        Change Image
+                        <input
+                          type="file"
+                          accept="image/png, image/jpeg, image/webp"
+                          className="hidden"
+                          onChange={(e) => {
+                            const file = e.target.files?.[0];
+                            if (file) {
+                              setEditImageFile(file);
+                              setEditImagePreview(URL.createObjectURL(file));
+                            }
+                          }}
+                        />
+                      </label>
+                    </div>
+                  ) : (
+                    <label className="flex items-center justify-center p-4 border border-dashed border-[#E8E2D5] hover:border-[#C5A059] rounded-xl bg-white cursor-pointer transition-all">
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-[#8C6D2B]">
+                        + Upload Thumbnail
+                      </span>
+                      <input
+                        type="file"
+                        accept="image/png, image/jpeg, image/webp"
+                        className="hidden"
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          if (file) {
+                            setEditImageFile(file);
+                            setEditImagePreview(URL.createObjectURL(file));
+                          }
+                        }}
+                      />
+                    </label>
+                  )}
                 </div>
 
                 <div>

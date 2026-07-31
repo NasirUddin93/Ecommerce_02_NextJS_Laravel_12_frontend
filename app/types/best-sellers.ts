@@ -64,3 +64,11 @@ export interface TimeFrameStats {
   topProduct: string;
   growth: number;
 }
+
+export interface FilterOptions {
+  categories: string[];
+  brands: string[];
+  priceRange: { min: number; max: number };
+  ratings: number[];
+  tags: string[];
+}

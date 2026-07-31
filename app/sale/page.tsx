@@ -1,9 +1,19 @@
 "use client";
 
-import React, { useState, useMemo, useEffect } from "react";
-import { useRouter } from "next/navigation";
+import React, { useState, useMemo, useEffect, Suspense } from "react";
+import { addToWishlist } from "../common/wishlist";
+import { useRouter, useSearchParams } from "next/navigation";
 import { SaleProduct, FilterState, ViewMode, CountdownTimer } from "../types/sale";
-import { mockSaleProducts, sortOptions, filterOptions, saleBanners } from "../data/mockSale";
+import { saleBanners } from "../data/mockSale";
+
+const sortOptions = [
+  { value: "discount-high", label: "Discount: High to Low", field: "discount", order: "desc" },
+  { value: "price-low", label: "Price: Low to High", field: "price", order: "asc" },
+  { value: "price-high", label: "Price: High to Low", field: "price", order: "desc" },
+  { value: "ending-soon", label: "Ending Soonest", field: "saleEndDate", order: "asc" },
+  { value: "bestseller", label: "Most Popular", field: "unitsSold", order: "desc" },
+  { value: "rating", label: "Highest Rated", field: "rating", order: "desc" },
+];
 import SaleProductCard from "../components/SaleProductCard";
 import SaleBanner from "../components/SaleBanner";
 import SaleFilter from "../components/SaleFilter";
@@ -26,20 +36,152 @@ import {
   ChevronRight,
 } from "lucide-react";
 import MainLayout from "../components/Layouts";
+import { useCart } from "../contexts/CartContext";
+import { apiUrl, adminToken } from "../common/http";
 
-const SalePage: React.FC = () => {
+interface ApiProduct {
+  id: number;
+  name: string;
+  base_price: number;
+  stock_quantity: number;
+  category_id?: number;
+  category?: { id: number; name: string };
+  brand?: { id: number; name: string };
+  images?: { image_url: string }[];
+  description?: string;
+}
+
+const SaleContent: React.FC = () => {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const categoryParam = searchParams.get("category");
+
+  const [products, setProducts] = useState<SaleProduct[]>([]);
+  const [categoriesList, setCategoriesList] = useState<string[]>([]);
+  const [loading, setLoading] = useState(true);
   const [filters, setFilters] = useState<FilterState>({
     categories: [],
     brands: [],
-    priceRange: [0, 1500],
-    discountRange: [0, 80],
+    priceRange: [0, 100000],
+    discountRange: [0, 100],
     ratings: [],
     tags: [],
     availability: "all",
     discountType: ["percentage", "fixed", "clearance"],
     saleType: "all",
   });
+
+  useEffect(() => {
+    const fetchProducts = async () => {
+      try {
+        setLoading(true);
+        const token = adminToken();
+        const headers: HeadersInit = { Accept: "application/json" };
+        if (token) headers.Authorization = `Bearer ${token}`;
+
+        const [res, catRes, discRes] = await Promise.all([
+          fetch(`${apiUrl}/products`, { headers }),
+          fetch(`${apiUrl}/categories`, { headers }),
+          fetch(`${apiUrl}/discounts`, { headers }).catch(() => null),
+        ]);
+
+        const data = await res.json();
+        const catData = await catRes.json();
+        const discData = discRes ? await discRes.json().catch(() => ({})) : {};
+        const productList = data.data || data;
+        const catList = catData.data || catData;
+        const discountList = discData.data || discData || [];
+
+        if (Array.isArray(catList)) {
+          setCategoriesList(catList.map((c: any) => c.name));
+        }
+
+        if (Array.isArray(productList)) {
+          const saleProducts: SaleProduct[] = [];
+          const now = new Date();
+
+          productList.forEach((p: ApiProduct, index: number) => {
+            // Find active valid discount matching product_id or category_id
+            const matchedDiscount = Array.isArray(discountList)
+              ? discountList.find((d: any) => {
+                  const matchesTarget = (d.product_id && Number(d.product_id) === Number(p.id)) ||
+                    (d.category_id && Number(d.category_id) === Number(p.category_id || p.category?.id));
+                  
+                  if (!matchesTarget) return false;
+                  
+                  // Check date validity
+                  if (d.valid_from && new Date(d.valid_from) > now) return false;
+                  if (d.valid_to && new Date(d.valid_to) < now) return false;
+
+                  return true;
+                })
+              : null;
+
+            if (matchedDiscount) {
+              const firstImage = p.images?.[0]?.image_url || "";
+              const basePrice = Number(p.base_price);
+              const discountValue = Number(matchedDiscount.discount_value || 0);
+              const discountPercent = matchedDiscount.discount_type === 'percentage' 
+                ? discountValue 
+                : Math.round((discountValue / basePrice) * 100);
+              
+              if (discountPercent > 0) {
+                const salePrice = matchedDiscount.discount_type === 'percentage'
+                  ? Math.round(basePrice * (1 - discountPercent / 100))
+                  : Math.max(0, basePrice - discountValue);
+                
+                const originalPrice = basePrice;
+                const saleEndDate = matchedDiscount.valid_to || new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
+
+                saleProducts.push({
+                  id: String(p.id),
+                  name: p.name,
+                  brand: p.brand?.name || "Lumina",
+                  price: salePrice,
+                  originalPrice: originalPrice,
+                  image: firstImage,
+                  category: p.category?.name || "Curation",
+                  categoryId: p.category_id || p.category?.id,
+                  subcategory: "Outlet",
+                  rating: 4.8,
+                  reviewCount: 12 + index,
+                  stock: Number(p.stock_quantity),
+                  discount: discountPercent,
+                  discountType: matchedDiscount.discount_type || "percentage",
+                  saleEndDate: saleEndDate,
+                  isBestseller: true,
+                  isNew: false,
+                  tags: ["sale", "concession"],
+                  description: p.description || "",
+                  variants: [],
+                  unitsSold: 5 + index * 2,
+                  discountTier: discountPercent >= 25 ? "hot" : "popular",
+                });
+              }
+            }
+          });
+
+          setProducts(saleProducts);
+
+          // If category query param is present, pre-select category
+          if (categoryParam) {
+            const matchedCategory = saleProducts.find(
+              (p: any) => String(p.categoryId) === String(categoryParam) || p.category.toLowerCase() === categoryParam.toLowerCase()
+            );
+            const categoryName = matchedCategory ? matchedCategory.category : null;
+            if (categoryName) {
+              setFilters((prev) => ({ ...prev, categories: [categoryName] }));
+            }
+          }
+        }
+      } catch (err) {
+        console.error("Failed to fetch products for sale page:", err);
+      } finally {
+        setLoading(false);
+      }
+    };
+    fetchProducts();
+  }, [categoryParam]);
   const [sortBy, setSortBy] = useState<string>("discount-high");
   const [searchQuery, setSearchQuery] = useState("");
   const [viewMode, setViewMode] = useState<ViewMode>({ type: "grid", columns: 3 });
@@ -76,7 +218,7 @@ const SalePage: React.FC = () => {
 
   // Filter and sort products
   const filteredAndSortedProducts = useMemo(() => {
-    let filtered = mockSaleProducts.filter((product) => {
+    let filtered = products.filter((product) => {
       // Search filter
       if (
         searchQuery &&
@@ -180,18 +322,18 @@ const SalePage: React.FC = () => {
     });
 
     return filtered;
-  }, [filters, sortBy, searchQuery, currentTime]);
+  }, [filters, sortBy, searchQuery, currentTime, products]);
 
   // Calculate sale statistics
   const saleStats = useMemo(() => {
-    const totalProducts = mockSaleProducts.length;
-    const totalDiscount = mockSaleProducts.reduce((sum, product) => sum + product.discount, 0);
+    const totalProducts = products.length;
+    const totalDiscount = products.reduce((sum, product) => sum + product.discount, 0);
     const averageDiscount = totalProducts > 0 ? (totalDiscount / totalProducts).toFixed(1) : "0";
-    const endingSoon = mockSaleProducts.filter((product) => {
+    const endingSoon = products.filter((product) => {
       const timer = getCountdownTimer(product.saleEndDate);
       return timer.isEndingSoon;
     }).length;
-    const totalSavings = mockSaleProducts.reduce((sum, product) => {
+    const totalSavings = products.reduce((sum, product) => {
       return sum + (product.originalPrice - product.price) * product.unitsSold;
     }, 0);
 
@@ -201,18 +343,54 @@ const SalePage: React.FC = () => {
       endingSoon,
       totalSavings: Math.round(totalSavings),
     };
-  }, [currentTime]);
+  }, [currentTime, products]);
+
+  const dynamicFilterOptions = useMemo(() => {
+    const categories = Array.from(new Set([...categoriesList, ...products.map((p) => p.category)])).filter(Boolean);
+    const brands = Array.from(new Set(products.map((p) => p.brand))).filter(Boolean);
+    const maxPrice = products.length > 0 ? Math.max(...products.map((p) => p.price)) : 100000;
+    return {
+      categories,
+      brands,
+      priceRange: { min: 0, max: maxPrice },
+      discountRange: { min: 0, max: 100 },
+      ratings: [1, 2, 3, 4, 5],
+      tags: ["sale", "concession", "clearance", "flash-sale"],
+      discountType: ["percentage", "fixed", "clearance"],
+    };
+  }, [products, categoriesList]);
+
+  const { addToCart } = useCart();
 
   const handleAddToCart = (product: SaleProduct) => {
-    console.log("Adding to cart:", product);
+    const numericId = typeof product.id === "number" 
+      ? product.id 
+      : parseInt(product.id, 10) || Date.now();
+
+    addToCart({
+      id: numericId,
+      category_id: 1,
+      brand_id: 1,
+      name: product.name,
+      sku: `SALE-${numericId}`,
+      description: product.description || "",
+      base_price: product.price,
+      stock_quantity: product.stock,
+      weight: 1,
+      is_seasonal: true,
+      seasonal_start_date: new Date(),
+      seasonal_end_date: new Date(product.saleEndDate),
+      images: [{ image_url: product.image }],
+    });
   };
 
   const handleQuickView = (product: SaleProduct) => {
     router.push(`/products/${product.id}`);
   };
 
-  const handleAddToWishlist = (product: SaleProduct) => {
-    console.log("Add to wishlist:", product);
+  const handleAddToWishlist = async (product: SaleProduct) => {
+    const ok = await addToWishlist(product.id);
+    if (ok) alert(`"${product.name}" added to your wishlist!`);
   };
 
   const handleClearFilters = () => {
@@ -312,7 +490,7 @@ const SalePage: React.FC = () => {
             </nav>
 
             {/* Main Sale Banner Wrapper */}
-            {mainBanner && mainBannerCountdown && (
+            {products.length > 0 && mainBanner && mainBannerCountdown && (
               <SaleBanner
                 banner={mainBanner}
                 countdownTimer={mainBannerCountdown}
@@ -450,7 +628,7 @@ const SalePage: React.FC = () => {
               <div className="bg-white/80 backdrop-blur-md rounded-2xl border border-[#E8E2D5] shadow-sm p-2">
                 <SaleFilter
                   filters={filters}
-                  filterOptions={filterOptions}
+                  filterOptions={dynamicFilterOptions}
                   onFilterChange={setFilters}
                   onClearFilters={handleClearFilters}
                   isOpen={isFilterOpen}
@@ -771,4 +949,20 @@ const SalePage: React.FC = () => {
   );
 };
 
-export default SalePage;
+export default function SalePage() {
+  return (
+    <Suspense
+      fallback={
+        <MainLayout>
+          <div className="min-h-screen bg-[#FAF8F5] text-[#1C1A17] flex items-center justify-center">
+            <div className="animate-pulse text-xs text-[#8C6D2B] uppercase tracking-widest font-bold">
+              Loading Sale Outlet...
+            </div>
+          </div>
+        </MainLayout>
+      }
+    >
+      <SaleContent />
+    </Suspense>
+  );
+}

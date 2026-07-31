@@ -1,6 +1,5 @@
 import React from 'react';
-import { FilterState } from '../types/new-arrivals';
-import { FilterOptions } from '../data/mockNewArrivals';
+import { FilterState, FilterOptions } from '../types/new-arrivals';
 import { Star, X, Filter } from 'lucide-react';
 
 interface NewArrivalsFilterProps {
@@ -185,7 +184,7 @@ const NewArrivalsFilter: React.FC<NewArrivalsFilterProps> = ({
           <div className="mb-6">
             <h3 className="font-medium mb-3">Categories</h3>
             <div className="space-y-2">
-              {filterOptions.categories.map(category => (
+              {(filterOptions.categories || []).map((category: string) => (
                 <label key={category} className="flex items-center gap-2 cursor-pointer">
                   <input
                     type="checkbox"
@@ -203,7 +202,7 @@ const NewArrivalsFilter: React.FC<NewArrivalsFilterProps> = ({
           <div className="mb-6">
             <h3 className="font-medium mb-3">Brands</h3>
             <div className="space-y-2">
-              {filterOptions.brands.map(brand => (
+              {(filterOptions.brands || []).map((brand: string) => (
                 <label key={brand} className="flex items-center gap-2 cursor-pointer">
                   <input
                     type="checkbox"
@@ -242,7 +241,7 @@ const NewArrivalsFilter: React.FC<NewArrivalsFilterProps> = ({
           <div className="mb-6">
             <h3 className="font-medium mb-3">Popular Tags</h3>
             <div className="flex flex-wrap gap-2">
-              {filterOptions.tags.map(tag => (
+              {(filterOptions.tags || []).map((tag: string) => (
                 <button
                   key={tag}
                   onClick={() => handleTagChange(tag)}

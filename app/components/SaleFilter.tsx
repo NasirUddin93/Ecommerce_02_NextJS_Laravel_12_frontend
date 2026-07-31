@@ -1,7 +1,5 @@
 import React from 'react';
-import { FilterState } from '../types/sale';
-import { FilterOptions } from '../data/mockSale';
-// import { Star, X, Filter, Tag, Zap, AlertTriangle, Fire } from 'lucide-react';
+import { FilterState, FilterOptions } from '../types/sale';
 import { Star, X, Filter, Tag, Zap, AlertTriangle, Flame } from 'lucide-react';
 
 interface SaleFilterProps {
@@ -253,7 +251,7 @@ const SaleFilter: React.FC<SaleFilterProps> = ({
           <div className="mb-6">
             <h3 className="font-medium mb-3">Categories</h3>
             <div className="space-y-2">
-              {filterOptions.categories.map(category => (
+              {(filterOptions.categories || []).map((category: string) => (
                 <label key={category} className="flex items-center gap-2 cursor-pointer">
                   <input
                     type="checkbox"
@@ -271,7 +269,7 @@ const SaleFilter: React.FC<SaleFilterProps> = ({
           <div className="mb-6">
             <h3 className="font-medium mb-3">Brands</h3>
             <div className="space-y-2">
-              {filterOptions.brands.map(brand => (
+              {(filterOptions.brands || []).map((brand: string) => (
                 <label key={brand} className="flex items-center gap-2 cursor-pointer">
                   <input
                     type="checkbox"
@@ -310,7 +308,7 @@ const SaleFilter: React.FC<SaleFilterProps> = ({
           <div className="mb-6">
             <h3 className="font-medium mb-3">Sale Tags</h3>
             <div className="flex flex-wrap gap-2">
-              {filterOptions.tags.map(tag => (
+              {(filterOptions.tags || []).map((tag: string) => (
                 <button
                   key={tag}
                   onClick={() => handleTagChange(tag)}
