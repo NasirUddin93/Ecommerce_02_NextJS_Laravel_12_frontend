@@ -3,7 +3,7 @@
 import { useState, useEffect } from "react";
 import Link from "next/link";
 import Layout from "../components/Layouts";
-import { apiUrl } from "../common/http";
+import { apiUrl, localBaseUrl } from "../common/http";
 import {
   Crown,
   ShoppingBag,
@@ -155,56 +155,44 @@ export default function OrdersPage() {
         const json = await res.json();
 
         if (res.ok && json.data && Array.isArray(json.data) && json.data.length > 0) {
-          const latestDbOrder = json.data[0];
-
-          let localItems: OrderItem[] = [];
-          const stored = localStorage.getItem("patron_orders");
-          if (stored) {
-            try {
-              const parsed = JSON.parse(stored);
-              if (Array.isArray(parsed) && parsed.length > 0) {
-                localItems = parsed[0].items || [];
+          const dbOrdersList: Order[] = json.data.map((dbOrd: any) => {
+            const dbItems = (dbOrd.items || []).map((it: any, idx: number) => {
+              const prod = it.product || {};
+              let img = prod.images && prod.images.length > 0 ? prod.images[0].image_url : "/women_fashon.jpg";
+              if (img && !img.startsWith("http")) {
+                img = `${localBaseUrl}${img.startsWith("/") ? "" : "/"}${img}`;
               }
-            } catch (e) {}
-          }
+              return {
+                id: `item-${it.id || idx}`,
+                productId: it.product_id || prod.id || 1,
+                name: prod.name || "Masterwork Item",
+                price: Number(it.price_at_purchase || it.price || prod.base_price || 0),
+                quantity: it.quantity || 1,
+                image: img,
+              };
+            });
 
-          const dbItems = (latestDbOrder.items || []).map((it: any, idx: number) => {
-            const prod = it.product || {};
-            let img = prod.images && prod.images.length > 0 ? prod.images[0].image_url : "/women_fashon.jpg";
-            if (img && !img.startsWith("http")) {
-              img = `http://127.0.0.1:8000${img.startsWith("/") ? "" : "/"}${img}`;
-            }
+            const computedSubtotal = dbItems.reduce((acc: number, item: OrderItem) => acc + item.price * item.quantity, 0);
+            const rawTotal = Number(dbOrd.final_amount || dbOrd.total_amount || 0);
+            const computedFee = Number(dbOrd.shipping_fee || (rawTotal - computedSubtotal > 0 ? rawTotal - computedSubtotal : 0));
+
             return {
-              id: `item-${it.id || idx}`,
-              productId: it.product_id || prod.id || 1,
-              name: prod.name || "Masterwork Item",
-              price: Number(it.price_at_purchase || it.price || prod.base_price || 0),
-              quantity: it.quantity || 1,
-              image: img,
+              id: dbOrd.order_code ? `MAISON-${dbOrd.order_code}` : `MAISON-2026-${dbOrd.id}`,
+              date: new Date(dbOrd.created_at || Date.now()).toLocaleDateString("en-US", {
+                month: "long",
+                day: "numeric",
+                year: "numeric",
+              }),
+              status: dbOrd.status === "pending" ? "Pending Approval" : dbOrd.status,
+              subtotal: computedSubtotal,
+              shippingFee: computedFee,
+              total: rawTotal || (computedSubtotal + computedFee),
+              trackingNumber: `DHL-EXPRESS-${dbOrd.id}992014`,
+              items: dbItems,
             };
           });
 
-          const finalItems = dbItems.length > 0 ? dbItems : localItems;
-          const computedSubtotal = finalItems.reduce((acc: number, item: OrderItem) => acc + item.price * item.quantity, 0);
-          const rawTotal = Number(latestDbOrder.final_amount || latestDbOrder.total_amount || 0);
-          const computedFee = Number(latestDbOrder.shipping_fee || (rawTotal - computedSubtotal > 0 ? rawTotal - computedSubtotal : computedSubtotal * 0.1));
-
-          const formattedDbOrder: Order = {
-            id: latestDbOrder.order_code ? `MAISON-${latestDbOrder.order_code}` : `MAISON-2026-${latestDbOrder.id}`,
-            date: new Date(latestDbOrder.created_at || Date.now()).toLocaleDateString("en-US", {
-              month: "long",
-              day: "numeric",
-              year: "numeric",
-            }),
-            status: latestDbOrder.status === "pending" ? "Pending Approval" : latestDbOrder.status,
-            subtotal: computedSubtotal,
-            shippingFee: computedFee,
-            total: rawTotal || (computedSubtotal + computedFee),
-            trackingNumber: `DHL-EXPRESS-${latestDbOrder.id}992014`,
-            items: finalItems,
-          };
-
-          setOrders([formattedDbOrder]);
+          setOrders(dbOrdersList);
           return;
         }
       } catch (err) {
@@ -359,7 +347,7 @@ export default function OrdersPage() {
 
                         <div className="text-right flex flex-col items-end gap-2">
                           <span className="font-mono font-bold text-sm text-[#1C1A17]">
-                            ${item.price.toFixed(2)}
+                            ৳{Math.round(Number(item.price || 0)).toLocaleString()}
                           </span>
 
                           {(order.status.toLowerCase().includes("delivered") || order.status.toLowerCase().includes("completed")) && (
@@ -400,18 +388,18 @@ export default function OrdersPage() {
                     <div className="text-right space-y-1">
                       <div className="flex items-center justify-end gap-6 text-xs text-[#7A7468]">
                         <span>Items Subtotal:</span>
-                        <span className="font-mono font-bold text-[#1C1A17]">${order.subtotal.toFixed(2)}</span>
+                        <span className="font-mono font-bold text-[#1C1A17]">৳{Math.round(Number(order.subtotal || 0)).toLocaleString()}</span>
                       </div>
                       <div className="flex items-center justify-end gap-6 text-xs text-[#7A7468]">
-                        <span>Shipping & Protocol Fee (10%):</span>
-                        <span className="font-mono font-bold text-[#8C6D2B]">+${order.shippingFee.toFixed(2)}</span>
+                        <span>Shipping Fee:</span>
+                        <span className="font-mono font-bold text-[#8C6D2B]">+৳{Math.round(Number(order.shippingFee || 0)).toLocaleString()}</span>
                       </div>
                       <div className="pt-2 border-t border-[#E8E2D5] flex items-center justify-end gap-6">
                         <span className="text-[10px] text-[#7A7468] uppercase font-bold tracking-widest">
                           Total Valuation
                         </span>
                         <span className="font-serif font-bold text-2xl text-[#1C1A17]">
-                          ${order.total.toFixed(2)}
+                          ৳{Math.round(Number(order.total || 0)).toLocaleString()}
                         </span>
                       </div>
                     </div>

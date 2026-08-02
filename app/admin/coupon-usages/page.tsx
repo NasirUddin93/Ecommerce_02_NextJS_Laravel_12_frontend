@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { apiUrl, adminToken } from "../../common/http";
 import AdminLayout from "../AdminLayout";
 import Pagination from "../components/Pagination";
+import TopControlBar from "../components/TopControlBar";
 import Link from "next/link";
 import {
   Search,
@@ -56,14 +57,17 @@ export default function CouponUsagesPage() {
       });
       const result = await res.json();
       setLoader(false);
-      if (result.status === 200 && Array.isArray(result.data)) {
+      if (Array.isArray(result.data)) {
         setCouponUsages(result.data);
+      } else if (Array.isArray(result)) {
+        setCouponUsages(result);
       } else {
-        console.error("Unexpected response:", result);
+        setCouponUsages([]);
       }
     } catch (error) {
       setLoader(false);
       console.error("Error fetching coupon usages:", error);
+      setCouponUsages([]);
     }
   };
 
@@ -85,12 +89,13 @@ export default function CouponUsagesPage() {
 
   useEffect(() => { fetchUsages(); }, []);
 
-  // Compute total usage count per user across all records
-  const userUsageCounts = useMemo(() => {
-    const counts: Record<number, number> = {};
+  // Compute total usage count per user for each specific coupon code
+  const couponUserUsageCounts = useMemo(() => {
+    const counts: Record<string, number> = {};
     couponUsages.forEach((u) => {
-      if (u.user_id) {
-        counts[u.user_id] = (counts[u.user_id] || 0) + 1;
+      if (u.user_id && u.coupon_id) {
+        const key = `${u.user_id}_${u.coupon_id}`;
+        counts[key] = (counts[key] || 0) + 1;
       }
     });
     return counts;
@@ -168,13 +173,13 @@ export default function CouponUsagesPage() {
         return nameA.localeCompare(nameB);
       }
       if (sortBy === "user_usage_count") {
-        const countA = userUsageCounts[a.user_id] || 0;
-        const countB = userUsageCounts[b.user_id] || 0;
+        const countA = couponUserUsageCounts[`${a.user_id}_${a.coupon_id}`] || 0;
+        const countB = couponUserUsageCounts[`${b.user_id}_${b.coupon_id}`] || 0;
         return countB - countA;
       }
       return 0;
     });
-  }, [couponUsages, search, couponFilter, sortBy, userUsageCounts]);
+  }, [couponUsages, search, couponFilter, sortBy, couponUserUsageCounts]);
 
   const paginatedUsages = useMemo(() => {
     return filteredAndSortedUsages.slice(
@@ -206,9 +211,18 @@ export default function CouponUsagesPage() {
             </p>
           </div>
 
-          <div className="inline-flex items-center gap-2 px-3.5 py-1.5 bg-[#FAF8F5] border border-[#E8E2D5] text-[#8C6D2B] text-xs font-bold uppercase tracking-wider rounded-full shadow-sm self-start sm:self-auto">
-            <Ticket className="w-3.5 h-3.5 text-[#C5A059]" />
-            <span>Automatic Checkout Audit Log</span>
+          <div className="flex items-center gap-3 self-start sm:self-auto">
+            <button
+              onClick={fetchUsages}
+              disabled={loader}
+              className="px-4 py-2 bg-[#1C1A17] hover:bg-[#C5A059] text-white text-xs font-bold uppercase tracking-wider rounded-xl transition-all disabled:opacity-50 flex items-center gap-1.5 shadow-sm"
+            >
+              {loader ? "↻ Loading..." : "↻ Refresh"}
+            </button>
+            <div className="inline-flex items-center gap-2 px-3.5 py-1.5 bg-[#FAF8F5] border border-[#E8E2D5] text-[#8C6D2B] text-xs font-bold uppercase tracking-wider rounded-full shadow-sm">
+              <Ticket className="w-3.5 h-3.5 text-[#C5A059]" />
+              <span>Automatic Checkout Audit Log</span>
+            </div>
           </div>
         </div>
 
@@ -276,7 +290,15 @@ export default function CouponUsagesPage() {
             <p className="text-xs text-[#6E685E] mt-1">Try adjusting your search query or filter selection.</p>
           </div>
         ) : (
-          <div className="bg-white/90 backdrop-blur-md rounded-2xl border border-[#E8E2D5] shadow-xl overflow-hidden">
+          <div className="space-y-4">
+            <TopControlBar
+              itemsPerPage={itemsPerPage}
+              totalItems={filteredAndSortedUsages.length}
+              onItemsPerPageChange={setItemsPerPage}
+              onPageChange={setCurrentPage}
+              itemLabel="coupon usages"
+            />
+            <div className="bg-white/90 backdrop-blur-md rounded-2xl border border-[#E8E2D5] shadow-xl overflow-hidden">
             <div className="overflow-x-auto">
               <table className="w-full text-xs text-left border-collapse">
                 <thead>
@@ -292,7 +314,6 @@ export default function CouponUsagesPage() {
                 </thead>
                 <tbody className="divide-y divide-[#E8E2D5]">
                   {paginatedUsages.map((u) => {
-                    const timesUsed = userUsageCounts[u.user_id] || 1;
                     return (
                       <tr key={u.id} className="hover:bg-[#FFFDF9] transition-colors">
                         <td className="p-4 font-mono font-bold text-[#8C6D2B]">#{u.id}</td>
@@ -322,10 +343,15 @@ export default function CouponUsagesPage() {
 
                         {/* User Usage Count */}
                         <td className="p-4">
-                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider bg-amber-50 text-amber-900 border border-amber-200">
-                            <Repeat className="w-3 h-3 text-[#8C6D2B]" />
-                            {timesUsed} {timesUsed === 1 ? "time used" : "times used"}
-                          </span>
+                          {(() => {
+                            const timesUsed = couponUserUsageCounts[`${u.user_id}_${u.coupon_id}`] || 1;
+                            return (
+                              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider bg-amber-50 text-amber-900 border border-amber-200">
+                                <Repeat className="w-3 h-3 text-[#8C6D2B]" />
+                                {timesUsed} {timesUsed === 1 ? "time used" : "times used"}
+                              </span>
+                            );
+                          })()}
                         </td>
 
                         {/* Order Code */}
@@ -376,6 +402,7 @@ export default function CouponUsagesPage() {
               onItemsPerPageChange={setItemsPerPage}
             />
           </div>
+          </div>
         )}
 
         {/* View Modal */}
@@ -421,7 +448,7 @@ export default function CouponUsagesPage() {
                   <div className="flex justify-between py-2">
                     <span className="text-[#6E685E] font-medium">Total Customer Redemptions</span>
                     <span className="font-mono font-bold text-[#8C6D2B]">
-                      {userUsageCounts[viewUsage.user_id] || 1} time(s) used
+                      {couponUserUsageCounts[`${viewUsage.user_id}_${viewUsage.coupon_id}`] || 1} time(s) used
                     </span>
                   </div>
                   <div className="flex justify-between py-2">

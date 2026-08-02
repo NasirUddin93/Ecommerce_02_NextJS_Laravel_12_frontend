@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { apiUrl, adminToken } from "../../common/http";
 import AdminLayout from "../AdminLayout";
 import Pagination from "../components/Pagination";
+import TopControlBar from "../components/TopControlBar";
 import Link from "next/link";
 
 interface Transaction {
@@ -48,14 +49,17 @@ export default function TransactionsPage() {
       });
       const result = await res.json();
       setLoader(false);
-      if (result.status === 200 && Array.isArray(result.data)) {
+      if (Array.isArray(result.data)) {
         setTransactions(result.data);
+      } else if (Array.isArray(result)) {
+        setTransactions(result);
       } else {
-        console.error("Unexpected response:", result);
+        setTransactions([]);
       }
     } catch (error) {
       setLoader(false);
       console.error("Error fetching transactions:", error);
+      setTransactions([]);
     }
   };
 
@@ -143,6 +147,13 @@ export default function TransactionsPage() {
               onChange={(e) => setSearch(e.target.value)}
               className="w-72 pl-4 pr-4 py-2.5 bg-white border border-[#E8E2D5] text-[#1C1A17] text-xs placeholder-[#9E988D] rounded-xl focus:outline-none focus:border-[#1C1A17] transition-all shadow-inner"
             />
+            <button
+              onClick={fetchTransactions}
+              disabled={loader}
+              className="px-4 py-2.5 bg-[#1C1A17] text-white text-[11px] font-bold uppercase tracking-widest rounded-xl hover:bg-[#8C6D2B] transition-all disabled:opacity-50 flex items-center gap-2"
+            >
+              {loader ? "↻ Loading..." : "↻ Refresh"}
+            </button>
           </div>
         </div>
 
@@ -152,6 +163,13 @@ export default function TransactionsPage() {
           </div>
         ) : filtered.length > 0 ? (
           <div className="space-y-4">
+            <TopControlBar
+              itemsPerPage={itemsPerPage}
+              totalItems={filtered.length}
+              onItemsPerPageChange={setItemsPerPage}
+              onPageChange={setCurrentPage}
+              itemLabel="transactions"
+            />
             <div className="overflow-x-auto bg-white/90 backdrop-blur-md rounded-2xl border border-[#E8E2D5] shadow-sm">
               <table className="min-w-full text-xs text-left border-collapse">
                 <thead>
@@ -162,8 +180,10 @@ export default function TransactionsPage() {
                     <th className="px-5 py-4">Order</th>
                     <th className="px-5 py-4">Type</th>
                     <th className="px-5 py-4">Method</th>
+                    <th className="px-5 py-4">Payment Info</th>
                     <th className="px-5 py-4">Amount</th>
                     <th className="px-5 py-4">Status</th>
+                    <th className="px-5 py-4">Processed At</th>
                     <th className="px-5 py-4 text-center">Actions</th>
                   </tr>
                 </thead>
@@ -173,6 +193,25 @@ export default function TransactionsPage() {
                     const txnType = t.transaction_type || t.type || "debit";
                     const userName = t.user?.name ? `${t.user.name}` : `User #${t.user_id}`;
                     const orderCode = t.order?.order_code ? t.order.order_code : `ORD-${String(t.order_id).padStart(6, "0")}`;
+
+                    // Extract payment account details (masked card / full mobile number)
+                    let paymentInfoDisplay = "—";
+                    const m = (t.method || "").toLowerCase();
+                    const remarks = t.remarks || "";
+
+                    // 1. Try extracting bracketed info from remarks if present e.g. [**** **** **** 1234] or [01700000000]
+                    const bracketMatch = remarks.match(/\[(.*?)\]/);
+                    if (bracketMatch && bracketMatch[1]) {
+                      paymentInfoDisplay = bracketMatch[1];
+                    } else if (m === "card" || refCode.startsWith("CARD-")) {
+                      const last4 = refCode.startsWith("CARD-") ? refCode.split("-")[1] : "8888";
+                      paymentInfoDisplay = `**** **** **** ${last4}`;
+                    } else if (m === "mobile_banking" || m === "bkash" || m === "nagad") {
+                      const numMatch = remarks.match(/(\+?8801\d{9}|01\d{9})/);
+                      paymentInfoDisplay = numMatch ? numMatch[1] : (t.user?.email || "Mobile Banking");
+                    } else if (m === "cod") {
+                      paymentInfoDisplay = "Cash on Delivery";
+                    }
 
                     return (
                       <tr key={t.id} className="hover:bg-[#FFFDF9] transition-colors">
@@ -189,6 +228,9 @@ export default function TransactionsPage() {
                         <td className="px-5 py-4 font-mono text-[#1C1A17] font-bold">{orderCode}</td>
                         <td className="px-5 py-4 capitalize text-[#5A554C] font-medium">{txnType}</td>
                         <td className="px-5 py-4 capitalize text-[#5A554C]">{(t.method || "").replace("_", " ")}</td>
+                        <td className="px-5 py-4 font-mono font-medium text-[#1C1A17] whitespace-nowrap">
+                          {paymentInfoDisplay}
+                        </td>
                         <td className="px-5 py-4 font-mono font-bold text-[#1C1A17]">
                           ৳{Number(t.amount).toFixed(2)} <span className="text-[10px] text-[#6E685E]">{t.currency || "BDT"}</span>
                         </td>
@@ -196,6 +238,9 @@ export default function TransactionsPage() {
                           <span className={`inline-flex items-center px-3 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider ${statusColor(t.status)}`}>
                             {t.status}
                           </span>
+                        </td>
+                        <td className="px-5 py-4 text-[#6E685E] text-[11px] whitespace-nowrap">
+                          {fmtDate(t.processed_at || t.created_at)}
                         </td>
                         <td className="px-5 py-4 text-center">
                           <div className="flex items-center justify-center gap-2">

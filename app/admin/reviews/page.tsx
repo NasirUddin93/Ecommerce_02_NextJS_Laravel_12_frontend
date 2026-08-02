@@ -4,6 +4,7 @@ import { useEffect, useState, useMemo } from "react";
 import { apiUrl, adminToken } from "../../common/http";
 import AdminLayout from "../AdminLayout";
 import Pagination from "../components/Pagination";
+import TopControlBar from "../components/TopControlBar";
 import {
   Star,
   Search,
@@ -51,7 +52,7 @@ export default function ReviewsPage() {
   // Search & Filter state
   const [search, setSearch] = useState("");
   const [ratingFilter, setRatingFilter] = useState<string>("all");
-  const [sortBy, setSortBy] = useState<"most_reviews" | "highest_rating" | "lowest_rating">("most_reviews");
+  const [sortBy, setSortBy] = useState<"most_reviews" | "highest_rating" | "lowest_rating" | "recent">("recent");
 
   // Pagination states
   const [currentPage, setCurrentPage] = useState(1);
@@ -173,6 +174,17 @@ export default function ReviewsPage() {
         const avgA = Number(getAvgRating(a.reviews));
         const avgB = Number(getAvgRating(b.reviews));
 
+        if (sortBy === "recent") {
+          const latestA = a.reviews?.reduce((acc, r) => {
+            const t = r.created_at ? new Date(r.created_at).getTime() : 0;
+            return t > acc ? t : acc;
+          }, 0) ?? 0;
+          const latestB = b.reviews?.reduce((acc, r) => {
+            const t = r.created_at ? new Date(r.created_at).getTime() : 0;
+            return t > acc ? t : acc;
+          }, 0) ?? 0;
+          return latestB - latestA;
+        }
         if (sortBy === "most_reviews") return revsB - revsA;
         if (sortBy === "highest_rating") return avgB - avgA;
         if (sortBy === "lowest_rating") return avgA - avgB;
@@ -261,6 +273,7 @@ export default function ReviewsPage() {
                 onChange={(e) => setSortBy(e.target.value as any)}
                 className="py-2 px-3 bg-[#FAF8F5] border border-[#E8E2D5] text-[#1C1A17] text-xs rounded-xl focus:outline-none focus:border-[#1C1A17]"
               >
+                <option value="recent">Most Recent Review</option>
                 <option value="most_reviews">Most Reviews Count</option>
                 <option value="highest_rating">Highest Avg Rating</option>
                 <option value="lowest_rating">Lowest Avg Rating</option>
@@ -276,6 +289,13 @@ export default function ReviewsPage() {
           </div>
         ) : filteredProducts.length > 0 ? (
           <div className="space-y-4">
+            <TopControlBar
+              itemsPerPage={itemsPerPage}
+              totalItems={filteredProducts.length}
+              onItemsPerPageChange={setItemsPerPage}
+              onPageChange={setCurrentPage}
+              itemLabel="reviewed products"
+            />
             <div className="overflow-x-auto bg-white/90 backdrop-blur-md rounded-2xl border border-[#E8E2D5] shadow-sm">
               <table className="min-w-full text-xs text-left border-collapse">
                 <thead>

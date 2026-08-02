@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { apiUrl, adminToken } from "../../common/http";
 import AdminLayout from "../AdminLayout";
 import Pagination from "../components/Pagination";
+import TopControlBar from "../components/TopControlBar";
 import Link from "next/link";
 
 type DiscountType = "percentage" | "fixed";
@@ -64,11 +65,12 @@ export default function CouponsPage() {
       });
       const result = await res.json();
       setLoader(false);
-      if (result?.status === 200 && Array.isArray(result?.data)) {
+      if (Array.isArray(result?.data)) {
         setCoupons(result.data);
+      } else if (Array.isArray(result)) {
+        setCoupons(result);
       } else {
-        setError("Unexpected API response.");
-        console.error("Unexpected response:", result);
+        setCoupons([]);
       }
     } catch (e) {
       setLoader(false);
@@ -229,6 +231,13 @@ export default function CouponsPage() {
 
         {!loader && !error && filtered.length > 0 && (
           <div className="space-y-4">
+            <TopControlBar
+              itemsPerPage={itemsPerPage}
+              totalItems={filtered.length}
+              onItemsPerPageChange={setItemsPerPage}
+              onPageChange={setCurrentPage}
+              itemLabel="coupons"
+            />
             <div className="overflow-x-auto bg-white/90 backdrop-blur-md rounded-2xl border border-[#E8E2D5] shadow-sm">
               <table className="min-w-full text-xs text-left border-collapse">
                 <thead>
@@ -271,7 +280,11 @@ export default function CouponsPage() {
                       <td className="px-4 py-4 font-mono text-[#5A554C]">{money(c.min_purchase_amount)}</td>
                       <td className="px-4 py-4 font-mono text-[#5A554C]">{c.valid_from || "—"}</td>
                       <td className="px-4 py-4 font-mono text-[#5A554C]">{c.valid_to || "—"}</td>
-                      <td className="px-4 py-4 font-mono text-[#1C1A17]">{c.usage_limit}</td>
+                      <td className="px-4 py-4 font-mono font-bold text-[#1C1A17]">
+                        <span className={(c as any).usages_count >= c.usage_limit ? "text-rose-600 font-extrabold" : "text-[#1C1A17]"}>
+                          {(c as any).usages_count ?? 0} / {c.usage_limit}
+                        </span>
+                      </td>
                       <td className="px-4 py-4">
                         {c.status === "active" ? (
                           <span className="inline-flex items-center px-3 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider bg-[#FAF8F5] border border-[#C5A059]/40 text-[#8C6D2B]">Active</span>

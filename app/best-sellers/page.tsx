@@ -44,6 +44,7 @@ interface ApiProduct {
   category?: { id: number; name: string };
   brand?: { id: number; name: string };
   images?: { image_url: string }[];
+  reviews?: { id: number; rating: number }[];
   description?: string;
 }
 
@@ -85,8 +86,19 @@ const BestSellersPage: React.FC = () => {
         }
 
         if (Array.isArray(productList)) {
-          const mapped: BestSellerProduct[] = productList.map((p: ApiProduct, index: number) => {
+          const activeProducts = productList.filter((p: any) => p.status === 'active' || p.status === undefined);
+          // Sort active products by actual delivered sales_count descending
+          const sortedBySales = [...activeProducts].sort((a: any, b: any) => (Number(b.sales_count) || 0) - (Number(a.sales_count) || 0));
+
+          const mapped: BestSellerProduct[] = sortedBySales.slice(0, 100).map((p: ApiProduct, index: number) => {
             const firstImage = p.images?.[0]?.image_url || "";
+            const productReviews = p.reviews || [];
+            const reviewCount = productReviews.length;
+            const avgRating = reviewCount > 0
+              ? productReviews.reduce((sum: number, r: any) => sum + (Number(r.rating) || 0), 0) / reviewCount
+              : 0;
+            const realSales = Number((p as any).sales_count) || 0;
+
             return {
               id: String(p.id),
               name: p.name,
@@ -95,14 +107,14 @@ const BestSellersPage: React.FC = () => {
               image: firstImage,
               category: p.category?.name || "Luxury",
               subcategory: "Crown Curation",
-              rating: 4.9,
-              reviewCount: 25 + index * 4,
+              rating: avgRating,
+              reviewCount: reviewCount,
               stock: Number(p.stock_quantity),
               isBestseller: true,
               isNew: false,
               tags: ["bestseller", "canon"],
-              salesCount: 150 - index * 5,
-              revenue: Number(p.base_price) * (150 - index * 5),
+              salesCount: realSales,
+              revenue: Number(p.base_price) * realSales,
               rank: index + 1,
               previousRank: index + 1,
               rankChange: "same",
@@ -111,6 +123,12 @@ const BestSellersPage: React.FC = () => {
             };
           });
           setProducts(mapped);
+
+          const maxPrice = mapped.length > 0 ? Math.max(...mapped.map((p) => p.price)) : 100000;
+          setFilters((prev) => ({
+            ...prev,
+            priceRange: [prev.priceRange[0], Math.max(prev.priceRange[1], maxPrice)],
+          }));
         }
       } catch (err) {
         console.error("Failed to fetch products for best sellers page:", err);
@@ -124,6 +142,42 @@ const BestSellersPage: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState("");
   const [viewMode, setViewMode] = useState<ViewMode>({ type: "ranked", columns: 3 });
   const [isFilterOpen, setIsFilterOpen] = useState(false);
+
+  const [categoriesTree, setCategoriesTree] = useState<any[]>([]);
+
+  useEffect(() => {
+    const fetchCategoriesTree = async () => {
+      try {
+        const res = await fetch(`${apiUrl}/categories/tree`);
+        const json = await res.json();
+        const data = json.data || json;
+        if (Array.isArray(data)) setCategoriesTree(data);
+      } catch (err) {}
+    };
+    fetchCategoriesTree();
+  }, []);
+
+  const getSelectedCategoryNames = useMemo(() => {
+    if (filters.categories.length === 0) return new Set<string>();
+    const names = new Set<string>(filters.categories);
+
+    const collectDescendants = (nodes: any[]) => {
+      nodes.forEach((node) => {
+        if (names.has(node.name)) {
+          const addAll = (n: any) => {
+            names.add(n.name);
+            if (n.children && n.children.length > 0) n.children.forEach(addAll);
+          };
+          if (node.children && node.children.length > 0) node.children.forEach(addAll);
+        } else if (node.children && node.children.length > 0) {
+          collectDescendants(node.children);
+        }
+      });
+    };
+
+    collectDescendants(categoriesTree);
+    return names;
+  }, [filters.categories, categoriesTree]);
 
   // Filter and sort products
   const filteredAndSortedProducts = useMemo(() => {
@@ -139,8 +193,8 @@ const BestSellersPage: React.FC = () => {
         return false;
       }
 
-      // Category filter
-      if (filters.categories.length > 0 && !filters.categories.includes(product.category)) {
+      // Category filter (includes descendant subcategories)
+      if (filters.categories.length > 0 && !getSelectedCategoryNames.has(product.category)) {
         return false;
       }
 

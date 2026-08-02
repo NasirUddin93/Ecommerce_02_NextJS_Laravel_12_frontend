@@ -1,9 +1,10 @@
 "use client";
 
 import { useEffect, useState, useMemo } from "react";
-import { apiUrl, adminToken } from "../../common/http";
+import { apiUrl, adminToken, getProductImageUrl } from "../../common/http";
 import AdminLayout from "../AdminLayout";
 import Pagination from "../components/Pagination";
+import TopControlBar from "../components/TopControlBar";
 import {
   Heart,
   Search,
@@ -247,6 +248,13 @@ export default function WishlistPage() {
           </div>
         ) : filteredProducts.length > 0 ? (
           <div className="space-y-4">
+            <TopControlBar
+              itemsPerPage={itemsPerPage}
+              totalItems={filteredProducts.length}
+              onItemsPerPageChange={setItemsPerPage}
+              onPageChange={setCurrentPage}
+              itemLabel="wishlisted products"
+            />
             <div className="overflow-x-auto bg-white/90 backdrop-blur-md rounded-2xl border border-[#E8E2D5] shadow-sm">
               <table className="min-w-full text-xs text-left border-collapse">
                 <thead>
@@ -269,8 +277,8 @@ export default function WishlistPage() {
                         <td className="px-6 py-4">
                           <div className="flex items-center gap-3">
                             <div className="w-10 h-10 rounded-xl bg-[#FAF8F5] border border-[#E8E2D5] flex items-center justify-center text-[#8C6D2B] font-bold overflow-hidden flex-shrink-0">
-                              {product.images && product.images.length > 0 ? (
-                                <img src={product.images[0].image_url} alt={product.name} className="w-full h-full object-cover" />
+                              {getProductImageUrl(product) ? (
+                                <img src={getProductImageUrl(product)} alt={product.name} className="w-full h-full object-cover" />
                               ) : (
                                 <Package className="w-5 h-5" />
                               )}

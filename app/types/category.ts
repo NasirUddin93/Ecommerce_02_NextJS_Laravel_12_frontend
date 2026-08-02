@@ -12,6 +12,11 @@ export interface Category {
   seoTitle?: string;
   seoDescription?: string;
   displayOrder: number;
+  // Hierarchy fields (from API)
+  parent_id?: number | null;
+  products_count?: number;
+  children?: Category[];
+  parent?: Category;
 }
 
 export interface Subcategory {
@@ -40,4 +45,16 @@ export interface CategoryGridConfig {
   showProductCount: boolean;
   showDescription: boolean;
   layout: 'grid' | 'masonry' | 'featured';
+}
+
+/** Compute category level from parent_id presence.
+ *  Requires `parent` to be loaded for Level-3 detection.
+ */
+export function getCategoryLevel(cat: {
+  parent_id?: number | null;
+  parent?: { parent_id?: number | null } | null;
+}): 1 | 2 | 3 {
+  if (!cat.parent_id) return 1;
+  if (cat.parent && !cat.parent.parent_id) return 2;
+  return 3;
 }

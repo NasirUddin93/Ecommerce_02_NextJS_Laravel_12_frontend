@@ -4,9 +4,9 @@ export interface ProductForm {
   name: string;
   sku: string;
   description: string;
-  base_price: number;
-  stock_quantity: number;
-  weight: number;
+  base_price: number | string;
+  stock_quantity: number | string;
+  weight: number | string;
   is_seasonal: boolean;
   seasonal_start_date: string;
   seasonal_end_date: string;
@@ -16,13 +16,14 @@ export interface ProductForm {
 export interface Category {
   id: number;
   name: string;
+  parent_id?: number | null;
+  children?: Category[];
 }
 
 export interface Brand {
   id: number;
   name: string;
 }
-
 
 export interface ImagePreview {
   file: File;

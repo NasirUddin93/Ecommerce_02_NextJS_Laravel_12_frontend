@@ -8,6 +8,7 @@ import {
   Crown,
   LayoutDashboard,
   Package,
+  Layers,
   Truck,
   CreditCard,
   Users,
@@ -43,7 +44,6 @@ export default function AdminLayout({
         { href: "/admin/categories", label: "Categories" },
         { href: "/admin/products", label: "Products" },
         { href: "/admin/product-variants", label: "Product Variants" },
-        { href: "/admin/sizes", label: "Sizes" },
         { href: "/admin/inventory-log", label: "Inventory Log" },
       ],
     },
@@ -75,6 +75,7 @@ export default function AdminLayout({
       icon: Users,
       links: [
         { href: "/admin/users", label: "Users" },
+        { href: "/admin/customer-chats", label: "Customer Chats" },
         { href: "/admin/reviews", label: "Reviews" },
         { href: "/admin/wishlist", label: "Wishlist" },
       ],

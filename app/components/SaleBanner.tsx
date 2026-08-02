@@ -83,12 +83,15 @@ const SaleBanner: React.FC<SaleBannerProps> = ({
               "Curated masterwork artifacts rendered with extraordinary concessions for our esteemed patrons."}
           </p>
 
-          {/* Discount Pill Badge */}
-          <div className="inline-flex items-center gap-3 bg-black/70 border border-[#C5A059]/50 backdrop-blur-md rounded-full px-6 py-2.5 shadow-sm text-xs font-bold uppercase tracking-[0.2em] text-white">
-            <Sparkles className="w-4 h-4 text-[#D4AF37]" />
-            <span>{banner?.discount ? `Concessions ${typeof banner.discount === 'number' ? `UP TO ${banner.discount}% OFF` : banner.discount}` : "Concessions Up to 70%"}</span>
+          {/* Discount Pill Badge - Prominent Discount Styling */}
+          <div className="inline-flex items-center gap-3 bg-gradient-to-r from-black/90 via-black/75 to-black/90 border border-[#D4AF37]/50 backdrop-blur-md rounded-full px-5 py-2 shadow-xl text-xs font-semibold tracking-wider text-white">
+            <Sparkles className="w-4 h-4 text-[#D4AF37] animate-pulse" />
+            <span className="text-white/80 text-[11px] uppercase tracking-widest font-medium">Concessions</span>
+            <span className="text-lg sm:text-xl font-extrabold tracking-tight text-[#D4AF37] bg-clip-text drop-shadow-[0_0_10px_rgba(212,175,55,0.4)]">
+              UP TO {typeof banner?.discount === 'number' ? `${banner.discount}%` : String(banner?.discount || "70%").replace(/UP TO\s*/i, "").replace(/OFF\s*/i, "").trim()} OFF
+            </span>
             <span className="w-1.5 h-1.5 rounded-full bg-[#D4AF37]" />
-            <span className="text-[#D4AF37]">Brief Access Window</span>
+            <span className="text-[#D4AF37]/90 text-[11px] uppercase tracking-widest font-semibold">Limited Access</span>
           </div>
 
           {/* CTA Button */}

@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { apiUrl, adminToken } from "../../common/http";
 import AdminLayout from "../AdminLayout";
 import Pagination from "../components/Pagination";
+import TopControlBar from "../components/TopControlBar";
 import {
   Search,
   Filter,
@@ -116,14 +117,17 @@ export default function OrdersPage() {
       });
       const result = await res.json();
       setLoader(false);
-      if (result.status === 200 && Array.isArray(result.data)) {
+      if (Array.isArray(result.data)) {
         setOrders(result.data);
+      } else if (Array.isArray(result)) {
+        setOrders(result);
       } else {
-        console.error("Unexpected response:", result);
+        setOrders([]);
       }
     } catch (error) {
       setLoader(false);
       console.error("Error fetching orders:", error);
+      setOrders([]);
     }
   };
 
@@ -367,7 +371,15 @@ export default function OrdersPage() {
             <p className="text-xs text-[#6E685E] mt-1">Try adjusting your search query or status filter selection.</p>
           </div>
         ) : (
-          <div className="bg-white/90 backdrop-blur-md rounded-2xl border border-[#E8E2D5] shadow-xl overflow-hidden">
+          <div className="space-y-4">
+            <TopControlBar
+              itemsPerPage={itemsPerPage}
+              totalItems={filteredAndSortedOrders.length}
+              onItemsPerPageChange={setItemsPerPage}
+              onPageChange={setCurrentPage}
+              itemLabel="orders"
+            />
+            <div className="bg-white/90 backdrop-blur-md rounded-2xl border border-[#E8E2D5] shadow-xl overflow-hidden">
             <div className="overflow-x-auto">
               <table className="w-full text-xs text-left border-collapse">
                 <thead>
@@ -455,6 +467,7 @@ export default function OrdersPage() {
               onPageChange={setCurrentPage}
               onItemsPerPageChange={setItemsPerPage}
             />
+          </div>
           </div>
         )}
 
@@ -602,8 +615,21 @@ export default function OrdersPage() {
                               </div>
                               <div>
                                 <h5 className="font-bold text-[#1C1A17]">{productName}</h5>
-                                <div className="text-[11px] text-[#6E685E] flex items-center gap-2">
-                                  <span>Unit Price: <strong className="font-mono text-[#1C1A17]">{fmtAmt(unitPrice)}</strong></span>
+                                <div className="text-[11px] text-[#6E685E] flex items-center gap-2 flex-wrap">
+                                  <span>
+                                    Unit Price:{" "}
+                                    <strong className="font-mono text-[#1C1A17]">{fmtAmt(unitPrice)}</strong>
+                                    {item.product?.base_price && Number(item.product.base_price) > unitPrice && (
+                                      <span className="ml-1 text-[10px] text-[#9E988D] line-through">
+                                        {fmtAmt(item.product.base_price)}
+                                      </span>
+                                    )}
+                                  </span>
+                                  {item.product?.base_price && Number(item.product.base_price) > unitPrice && (
+                                    <span className="bg-rose-50 text-rose-800 text-[9px] font-bold px-1.5 py-0.5 rounded border border-rose-200 uppercase">
+                                      {Math.round(((Number(item.product.base_price) - unitPrice) / Number(item.product.base_price)) * 100)}% Product Discount
+                                    </span>
+                                  )}
                                   {item.variant && (
                                     <span className="bg-[#FAF8F5] px-1.5 py-0.5 rounded border border-[#E8E2D5]">
                                       {[item.variant.color, item.variant.size, item.variant.sku].filter(Boolean).join(" / ")}
@@ -665,22 +691,29 @@ export default function OrdersPage() {
               </div>
 
               <form onSubmit={handleUpdate} className="p-6 space-y-5">
-                <div>
-                  <label className="block text-xs font-bold uppercase tracking-wider text-[#1C1A17] mb-2">
-                    Fulfillment & Payment Status
-                  </label>
-                  <select
-                    value={editOrder.status}
-                    onChange={(e) => setEditOrder({ ...editOrder, status: e.target.value })}
-                    className="w-full bg-[#FAF8F5] border border-[#E8E2D5] rounded-xl px-4 py-3 text-sm text-[#1C1A17] focus:outline-none focus:border-[#C5A059] font-medium capitalize"
-                  >
-                    {STATUS_OPTIONS.map((st) => (
-                      <option key={st} value={st}>
-                        {st}
-                      </option>
-                    ))}
-                  </select>
-                </div>
+                {orders.find((o) => o.id === editOrder.id) && ["delivered", "cancelled"].includes((orders.find((o) => o.id === editOrder.id)?.status || "").toLowerCase()) ? (
+                  <div className="p-4 bg-amber-50 border border-amber-200 rounded-xl text-amber-900 text-xs font-medium space-y-1">
+                    <p className="font-bold uppercase tracking-wider text-[10px]">Order Status Locked</p>
+                    <p>This order was previously saved as <strong>{orders.find((o) => o.id === editOrder.id)?.status}</strong>. Completed and cancelled orders are final and cannot be modified.</p>
+                  </div>
+                ) : (
+                  <div>
+                    <label className="block text-xs font-bold uppercase tracking-wider text-[#1C1A17] mb-2">
+                      Fulfillment & Payment Status
+                    </label>
+                    <select
+                      value={editOrder.status}
+                      onChange={(e) => setEditOrder({ ...editOrder, status: e.target.value })}
+                      className="w-full bg-[#FAF8F5] border border-[#E8E2D5] rounded-xl px-4 py-3 text-sm text-[#1C1A17] focus:outline-none focus:border-[#C5A059] font-medium capitalize"
+                    >
+                      {STATUS_OPTIONS.map((st) => (
+                        <option key={st} value={st}>
+                          {st}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
 
                 <div className="flex justify-end gap-3 pt-3 border-t border-[#E8E2D5]">
                   <button
@@ -690,13 +723,15 @@ export default function OrdersPage() {
                   >
                     Cancel
                   </button>
-                  <button
-                    type="submit"
-                    disabled={saving}
-                    className="px-5 py-2 rounded-xl bg-[#1C1A17] hover:bg-[#332F2A] text-white text-xs font-bold uppercase tracking-wider transition-colors disabled:opacity-50"
-                  >
-                    {saving ? "Saving..." : "Save Status"}
-                  </button>
+                  {!(orders.find((o) => o.id === editOrder.id) && ["delivered", "cancelled"].includes((orders.find((o) => o.id === editOrder.id)?.status || "").toLowerCase())) && (
+                    <button
+                      type="submit"
+                      disabled={saving}
+                      className="px-5 py-2 rounded-xl bg-[#1C1A17] hover:bg-[#332F2A] text-white text-xs font-bold uppercase tracking-wider transition-colors disabled:opacity-50"
+                    >
+                      {saving ? "Saving..." : "Save Status"}
+                    </button>
+                  )}
                 </div>
               </form>
             </div>

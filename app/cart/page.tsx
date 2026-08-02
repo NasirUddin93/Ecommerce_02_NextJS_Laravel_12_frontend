@@ -1,5 +1,6 @@
 "use client";
 
+import { useState, useEffect } from "react";
 import { useCart } from "../contexts/CartContext";
 import {
   Minus,
@@ -12,14 +13,136 @@ import {
   ArrowRight,
   RotateCcw,
   Lock,
+  Tag,
+  CheckCircle2,
+  XCircle,
+  X,
 } from "lucide-react";
 import Link from "next/link";
-import { getImageUrl } from "../common/http";
+import { getImageUrl, apiUrl } from "../common/http";
 import Layout from "../components/Layouts";
 
+import { useRouter } from "next/navigation";
+
 export default function CartPage() {
+  const router = useRouter();
   const { cartItems, removeFromCart, updateQuantity, getCartTotal, clearCart } =
     useCart();
+
+  const [isAuthenticated, setIsAuthenticated] = useState<boolean | null>(null);
+  const [couponCode, setCouponCode] = useState("");
+  const [appliedCoupon, setAppliedCoupon] = useState<{
+    code: string;
+    discountAmount: number;
+    discountType: string;
+    discountValue: number;
+  } | null>(null);
+  const [couponLoading, setCouponLoading] = useState(false);
+  const [couponMessage, setCouponMessage] = useState<{ type: "success" | "error"; text: string } | null>(null);
+
+  // Check authentication status on mount
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const token = localStorage.getItem("adminToken");
+    const storedUser = localStorage.getItem("adminUser");
+    
+    if (!token || !storedUser) {
+      setIsAuthenticated(false);
+      router.push("/auth/login?redirect=/cart");
+      return;
+    }
+
+    try {
+      const userObj = JSON.parse(storedUser);
+      if (userObj && (userObj.id || userObj.email)) {
+        setIsAuthenticated(true);
+      } else {
+        setIsAuthenticated(false);
+        router.push("/auth/login?redirect=/cart");
+      }
+    } catch (e) {
+      setIsAuthenticated(false);
+      router.push("/auth/login?redirect=/cart");
+    }
+  }, [router]);
+
+  // Restore applied coupon from localStorage on mount
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const saved = localStorage.getItem("applied_cart_coupon");
+    if (saved) {
+      try {
+        setAppliedCoupon(JSON.parse(saved));
+      } catch (e) {}
+    }
+  }, []);
+
+  // Recalculate or clear applied coupon when cart total changes
+  const rawSubtotal = getCartTotal();
+
+  const handleApplyCoupon = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!couponCode.trim()) return;
+
+    setCouponLoading(true);
+    setCouponMessage(null);
+
+    try {
+      let currentUserId: number | null = null;
+      if (typeof window !== "undefined") {
+        const storedUser = localStorage.getItem("adminUser");
+        if (storedUser) {
+          try { currentUserId = JSON.parse(storedUser).id; } catch (e) {}
+        }
+      }
+
+      const res = await fetch(`${apiUrl}/coupons/verify`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({
+          code: couponCode.trim(),
+          subtotal: rawSubtotal,
+          user_id: currentUserId,
+        }),
+      });
+
+      const data = await res.json();
+      setCouponLoading(false);
+
+      if (res.ok && data.data) {
+        const couponData = {
+          code: data.data.code,
+          discountAmount: Number(data.data.calculated_discount),
+          discountType: data.data.discount_type,
+          discountValue: Number(data.data.discount_value),
+        };
+        setAppliedCoupon(couponData);
+        if (typeof window !== "undefined") {
+          localStorage.setItem("applied_cart_coupon", JSON.stringify(couponData));
+        }
+        setCouponMessage({ type: "success", text: `Voucher "${couponData.code}" applied successfully!` });
+        setCouponCode("");
+      } else {
+        setCouponMessage({ type: "error", text: data.message || "Invalid promo coupon code." });
+      }
+    } catch (err) {
+      setCouponLoading(false);
+      setCouponMessage({ type: "error", text: "Network error validating coupon code." });
+    }
+  };
+
+  const handleRemoveCoupon = () => {
+    setAppliedCoupon(null);
+    setCouponMessage(null);
+    if (typeof window !== "undefined") {
+      localStorage.removeItem("applied_cart_coupon");
+    }
+  };
+
+  const discountAmount = appliedCoupon ? Math.min(appliedCoupon.discountAmount, rawSubtotal) : 0;
+  const subtotalAfterDiscount = Math.max(0, rawSubtotal - discountAmount);
+  const tax = subtotalAfterDiscount * 0.1;
+  const finalTotal = subtotalAfterDiscount + tax;
 
   // Safe price conversion function
   const getSafePrice = (price: any): number => {
@@ -31,6 +154,17 @@ export default function CartPage() {
   const formatPrice = (price: any): string => {
     return Math.round(getSafePrice(price)).toLocaleString();
   };
+
+  // Render loading spinner/blank state while verifying authentication
+  if (isAuthenticated === null || isAuthenticated === false) {
+    return (
+      <Layout>
+        <div className="min-h-[70vh] flex items-center justify-center bg-[#FAF8F5]">
+          <div className="animate-spin rounded-full h-10 w-10 border-b-2 border-[#1C1A17]" />
+        </div>
+      </Layout>
+    );
+  }
 
   // ==================== 1. EMPTY CART SALON VIEW ====================
   if (cartItems.length === 0) {
@@ -128,9 +262,12 @@ export default function CartPage() {
                           <h3 className="font-serif font-semibold text-base text-[#1C1A17] mb-1">
                             {item.product.name}
                           </h3>
-                          <p className="text-xs font-mono text-[#8C6D2B] font-medium">
+                          <p className="text-xs font-mono text-[#8C6D2B] font-medium mb-1.5">
                             ৳{formatPrice(item.product.base_price)}
                           </p>
+                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-emerald-50 text-emerald-800 border border-emerald-200">
+                            Available Stock: {item.product.stock_quantity ?? (item.product as any).stock ?? "In Stock"}
+                          </span>
                         </div>
                       </div>
 
@@ -150,8 +287,9 @@ export default function CartPage() {
 
                         <button
                           onClick={() => updateQuantity(item.product.id, item.quantity + 1)}
-                          className="w-7 h-7 rounded-lg bg-white border border-[#E8E2D5] text-[#1C1A17] hover:border-[#C5A059] flex items-center justify-center transition-all shadow-sm"
-                          title="Increase Quantity"
+                          disabled={item.quantity >= Number(item.product.stock_quantity ?? (item.product as any).stock ?? 999999)}
+                          className="w-7 h-7 rounded-lg bg-white border border-[#E8E2D5] text-[#1C1A17] hover:border-[#C5A059] flex items-center justify-center transition-all shadow-sm disabled:opacity-40 disabled:cursor-not-allowed"
+                          title={item.quantity >= Number(item.product.stock_quantity ?? (item.product as any).stock ?? 999999) ? "Max Stock Reached" : "Increase Quantity"}
                         >
                           <Plus className="h-3 w-3" />
                         </button>
@@ -211,14 +349,94 @@ export default function CartPage() {
                 </h2>
               </div>
 
+              {/* Promo Coupon Box */}
+              <div className="space-y-2 pt-1">
+                <label className="text-[10px] font-bold uppercase tracking-[0.2em] text-[#8C6D2B] flex items-center gap-1.5">
+                  <Tag className="w-3 h-3 text-[#C5A059]" />
+                  <span>Promo Voucher Code</span>
+                </label>
+
+                {appliedCoupon ? (
+                  <div className="flex items-center justify-between p-3 bg-[#FAF8F5] border border-[#C5A059]/50 rounded-xl">
+                    <div className="flex items-center gap-2">
+                      <CheckCircle2 className="w-4 h-4 text-emerald-600 flex-shrink-0" />
+                      <div>
+                        <span className="font-mono font-bold text-xs text-[#1C1A17] block">
+                          {appliedCoupon.code}
+                        </span>
+                        <span className="text-[10px] text-emerald-700 font-semibold">
+                          -৳{Math.round(discountAmount).toLocaleString()}{" "}
+                          <span className="font-mono bg-emerald-100/80 px-1.5 py-0.5 rounded text-emerald-800 text-[9px] font-bold">
+                            ({rawSubtotal > 0 ? ((discountAmount / rawSubtotal) * 100).toFixed(1).replace(".0", "") : 0}% OFF)
+                          </span>
+                        </span>
+                      </div>
+                    </div>
+                    <button
+                      onClick={handleRemoveCoupon}
+                      className="p-1 rounded-lg text-gray-400 hover:text-rose-600 hover:bg-rose-50 transition-all"
+                      title="Remove Coupon"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                ) : (
+                  <form onSubmit={handleApplyCoupon} className="flex gap-2">
+                    <input
+                      type="text"
+                      placeholder="e.g. LUMINA-PROMO"
+                      value={couponCode}
+                      onChange={(e) => setCouponCode(e.target.value.toUpperCase())}
+                      className="flex-1 px-3.5 py-2.5 bg-white border border-[#E8E2D5] text-[#1C1A17] font-mono text-xs placeholder-[#9E988D] rounded-xl focus:outline-none focus:border-[#1C1A17] uppercase tracking-wider transition-all shadow-inner"
+                    />
+                    <button
+                      type="submit"
+                      disabled={couponLoading || !couponCode.trim()}
+                      className="px-4 py-2.5 bg-[#1C1A17] hover:bg-[#C5A059] text-white text-xs font-bold uppercase tracking-wider rounded-xl transition-all disabled:opacity-50 flex-shrink-0"
+                    >
+                      {couponLoading ? "..." : "Apply"}
+                    </button>
+                  </form>
+                )}
+
+                {couponMessage && (
+                  <p
+                    className={`text-[11px] font-medium mt-1.5 flex items-center gap-1 ${
+                      couponMessage.type === "success" ? "text-emerald-700 font-semibold" : "text-rose-600"
+                    }`}
+                  >
+                    {couponMessage.type === "success" ? (
+                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 flex-shrink-0" />
+                    ) : (
+                      <XCircle className="w-3.5 h-3.5 text-rose-600 flex-shrink-0" />
+                    )}
+                    <span>{couponMessage.text}</span>
+                  </p>
+                )}
+              </div>
+
               {/* Line Items */}
-              <div className="space-y-3 text-xs font-medium">
+              <div className="space-y-3 text-xs font-medium border-t border-[#E8E2D5] pt-4">
                 <div className="flex justify-between text-[#5A554C]">
                   <span>Subtotal Value</span>
                   <span className="font-mono text-[#1C1A17] font-bold">
-                    ৳{Math.round(getCartTotal()).toLocaleString()}
+                    ৳{Math.round(rawSubtotal).toLocaleString()}
                   </span>
                 </div>
+
+                {appliedCoupon && (
+                  <div className="flex justify-between text-emerald-700 font-semibold items-center">
+                    <span className="flex items-center gap-1.5">
+                      <span>Promo Discount ({appliedCoupon.code})</span>
+                      <span className="font-mono bg-emerald-100 text-emerald-800 text-[10px] font-bold px-1.5 py-0.5 rounded">
+                        {rawSubtotal > 0 ? ((discountAmount / rawSubtotal) * 100).toFixed(1).replace(".0", "") : 0}% OFF
+                      </span>
+                    </span>
+                    <span className="font-mono font-bold">
+                      -৳{Math.round(discountAmount).toLocaleString()}
+                    </span>
+                  </div>
+                )}
 
                 <div className="flex justify-between items-center text-[#5A554C]">
                   <span>White-Glove Shipping</span>
@@ -230,7 +448,7 @@ export default function CartPage() {
                 <div className="flex justify-between text-[#5A554C]">
                   <span>Estimated Duties & Tax (10%)</span>
                   <span className="font-mono text-[#1C1A17] font-bold">
-                    ৳{Math.round(getCartTotal() * 0.1).toLocaleString()}
+                    ৳{Math.round(tax).toLocaleString()}
                   </span>
                 </div>
 
@@ -239,7 +457,7 @@ export default function CartPage() {
                     Total Acquisition
                   </span>
                   <span className="font-serif font-bold text-2xl text-[#1C1A17]">
-                    ৳{Math.round(getCartTotal() * 1.1).toLocaleString()}
+                    ৳{Math.round(finalTotal).toLocaleString()}
                   </span>
                 </div>
               </div>

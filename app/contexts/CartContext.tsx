@@ -91,18 +91,23 @@ export function CartProvider({ children }: { children: ReactNode }) {
       base_price: Number(product.base_price)
     };
 
+    const maxStock = Number(product.stock_quantity ?? product.stock ?? 999999);
+
     setCartItemsState(prevItems => {
       const existingItem = prevItems.find(item => item.product.id === product.id);
       let updated: CartItem[];
-      
+
       if (existingItem) {
+        const newQty = Math.min(existingItem.quantity + 1, maxStock);
         updated = prevItems.map(item =>
           item.product.id === product.id
-            ? { ...item, quantity: item.quantity + 1 }
+            ? { ...item, quantity: newQty }
             : item
         );
       } else {
-        updated = [...prevItems, { product: productWithNumberPrice, quantity: 1 }];
+        const initialQty = Math.min(1, maxStock);
+        if (initialQty <= 0) return prevItems;
+        updated = [...prevItems, { product: productWithNumberPrice, quantity: initialQty }];
       }
 
       if (typeof window !== 'undefined') {
@@ -126,13 +131,16 @@ export function CartProvider({ children }: { children: ReactNode }) {
     if (quantity <= 0) {
       removeFromCart(productId);
       return;
-    }    
+    }
     setCartItemsState(prevItems => {
-      const updated = prevItems.map(item =>
-        item.product.id === productId
-          ? { ...item, quantity }
-          : item
-      );
+      const updated = prevItems.map(item => {
+        if (item.product.id === productId) {
+          const maxStock = Number(item.product.stock_quantity ?? (item.product as any).stock ?? 999999);
+          const newQty = Math.min(quantity, maxStock);
+          return { ...item, quantity: newQty };
+        }
+        return item;
+      });
       if (typeof window !== 'undefined') {
         localStorage.setItem('shopping_cart_items', JSON.stringify(updated));
       }

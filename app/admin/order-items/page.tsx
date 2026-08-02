@@ -3,6 +3,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { apiUrl, adminToken } from "../../common/http";
 import AdminLayout from "../AdminLayout";
+import Pagination from "../components/Pagination";
+import TopControlBar from "../components/TopControlBar";
 import {
   Search,
   Filter,
@@ -45,6 +47,10 @@ export default function OrderItemsPage() {
   const [editItem, setEditItem] = useState<OrderItem | null>(null);
   const [saving, setSaving] = useState(false);
 
+  // Pagination states
+  const [currentPage, setCurrentPage] = useState(1);
+  const [itemsPerPage, setItemsPerPage] = useState(10);
+
   const fetchItems = async () => {
     try {
       setLoader(true);
@@ -58,14 +64,17 @@ export default function OrderItemsPage() {
       });
       const result = await res.json();
       setLoader(false);
-      if (result.status === 200 && Array.isArray(result.data)) {
+      if (Array.isArray(result.data)) {
         setOrderItems(result.data);
+      } else if (Array.isArray(result)) {
+        setOrderItems(result);
       } else {
-        console.error("Unexpected response:", result);
+        setOrderItems([]);
       }
     } catch (error) {
       setLoader(false);
       console.error("Error fetching order items:", error);
+      setOrderItems([]);
     }
   };
 
@@ -277,108 +286,126 @@ export default function OrderItemsPage() {
             <p className="text-xs text-[#6E685E] mt-1">Try adjusting your search query or product filter selection.</p>
           </div>
         ) : (
-          <div className="bg-white/90 backdrop-blur-md rounded-2xl border border-[#E8E2D5] shadow-xl overflow-hidden">
-            <div className="overflow-x-auto">
-              <table className="w-full text-xs text-left border-collapse">
-                <thead>
-                  <tr className="border-b border-[#E8E2D5] text-[#8C6D2B] font-bold uppercase tracking-widest text-[10px] bg-[#FAF8F5]">
-                    <th className="p-4">Item ID</th>
-                    <th className="p-4">Order Code</th>
-                    <th className="p-4">Product Name</th>
-                    <th className="p-4">Variant</th>
-                    <th className="p-4">Qty</th>
-                    <th className="p-4">Unit Price</th>
-                    <th className="p-4">Discount</th>
-                    <th className="p-4">Line Subtotal</th>
-                    <th className="p-4 text-right">Actions</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#E8E2D5]">
-                  {filteredAndSortedItems.map((item) => {
-                    const unitPrice = Number(item.price_at_purchase || 0);
-                    const discount = Number(item.discount_applied || 0);
-                    const lineTotal = unitPrice * item.quantity - discount;
+          <div className="space-y-4">
+            <TopControlBar
+              itemsPerPage={itemsPerPage}
+              totalItems={filteredAndSortedItems.length}
+              onItemsPerPageChange={setItemsPerPage}
+              onPageChange={setCurrentPage}
+              itemLabel="order items"
+            />
+            <div className="bg-white/90 backdrop-blur-md rounded-2xl border border-[#E8E2D5] shadow-xl overflow-hidden">
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs text-left border-collapse">
+                  <thead>
+                    <tr className="border-b border-[#E8E2D5] text-[#8C6D2B] font-bold uppercase tracking-widest text-[10px] bg-[#FAF8F5]">
+                      <th className="p-4">Item ID</th>
+                      <th className="p-4">Order Code</th>
+                      <th className="p-4">Product Name</th>
+                      <th className="p-4">Variant</th>
+                      <th className="p-4">Qty</th>
+                      <th className="p-4">Unit Price</th>
+                      <th className="p-4">Discount</th>
+                      <th className="p-4">Line Subtotal</th>
+                      <th className="p-4 text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#E8E2D5]">
+                    {filteredAndSortedItems
+                      .slice((currentPage - 1) * itemsPerPage, currentPage * itemsPerPage)
+                      .map((item) => {
+                        const unitPrice = Number(item.price_at_purchase || 0);
+                        const discount = Number(item.discount_applied || 0);
+                        const lineTotal = unitPrice * item.quantity - discount;
 
-                    return (
-                      <tr key={item.id} className="hover:bg-[#FFFDF9] transition-colors">
-                        {/* Item ID */}
-                        <td className="p-4 font-mono font-bold text-[#8C6D2B]">#{item.id}</td>
+                        return (
+                          <tr key={item.id} className="hover:bg-[#FFFDF9] transition-colors">
+                            {/* Item ID */}
+                            <td className="p-4 font-mono font-bold text-[#8C6D2B]">#{item.id}</td>
 
-                        {/* Order Code */}
-                        <td className="p-4 font-mono font-bold text-[#1C1A17]">
-                          <span className="inline-flex items-center gap-1 bg-[#FAF8F5] px-2.5 py-1 rounded-lg border border-[#E8E2D5] text-[#8C6D2B]">
-                            <ShoppingBag className="w-3 h-3 text-[#8C6D2B]" />
-                            {getOrderCode(item)}
-                          </span>
-                        </td>
+                            {/* Order Code */}
+                            <td className="p-4 font-mono font-bold text-[#1C1A17]">
+                              <span className="inline-flex items-center gap-1 bg-[#FAF8F5] px-2.5 py-1 rounded-lg border border-[#E8E2D5] text-[#8C6D2B]">
+                                <ShoppingBag className="w-3 h-3 text-[#8C6D2B]" />
+                                {getOrderCode(item)}
+                              </span>
+                            </td>
 
-                        {/* Product Name */}
-                        <td className="p-4">
-                          {item.product ? (
-                            <span className="font-serif font-bold text-[#1C1A17] text-xs">
-                              {item.product.name}
-                            </span>
-                          ) : (
-                            <span className="font-serif font-semibold text-[#1C1A17]">
-                              Product #{item.product_id}
-                            </span>
-                          )}
-                        </td>
+                            {/* Product Name */}
+                            <td className="p-4 font-serif font-bold text-[#1C1A17] text-xs">
+                              {item.product?.name || `Product #${item.product_id}`}
+                            </td>
 
-                        {/* Variant */}
-                        <td className="p-4 font-mono text-[#5A554C]">
-                          {item.variant
-                            ? `${item.variant.color || ""} ${item.variant.size || ""}`.trim() || `Variant #${item.variant_id}`
-                            : "Standard"}
-                        </td>
+                            {/* Variant */}
+                            <td className="p-4">
+                              {item.variant ? (
+                                <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[#5A554C]">
+                                  <Tag className="w-3 h-3 text-[#8C6D2B]" />
+                                  {item.variant.color && <span>{item.variant.color}</span>}
+                                  {item.variant.size && <span>({item.variant.size})</span>}
+                                </span>
+                              ) : (
+                                <span className="text-[#9E988D]">—</span>
+                              )}
+                            </td>
 
-                        {/* Quantity */}
-                        <td className="p-4 font-bold text-[#1C1A17] font-mono">{item.quantity}</td>
+                            {/* Quantity */}
+                            <td className="p-4 font-mono font-bold text-[#1C1A17] text-center">
+                              {item.quantity}
+                            </td>
 
-                        {/* Unit Price */}
-                        <td className="p-4 font-mono font-bold text-[#1C1A17]">{money(unitPrice)}</td>
+                            {/* Unit Price */}
+                            <td className="p-4 font-mono font-bold text-[#1C1A17]">{money(unitPrice)}</td>
 
-                        {/* Discount */}
-                        <td className="p-4 font-mono text-emerald-800">{money(discount)}</td>
+                            {/* Discount */}
+                            <td className="p-4 font-mono text-emerald-800">{money(discount)}</td>
 
-                        {/* Line Subtotal */}
-                        <td className="p-4 font-mono font-bold text-sm text-[#1C1A17]">{money(lineTotal)}</td>
+                            {/* Line Subtotal */}
+                            <td className="p-4 font-mono font-bold text-sm text-[#1C1A17]">{money(lineTotal)}</td>
 
-                        {/* Actions */}
-                        <td className="p-4 text-right">
-                          <div className="flex items-center justify-end gap-2">
-                            <button
-                              type="button"
-                              onClick={() => setViewItem(item)}
-                              className="p-1.5 rounded-lg border border-[#E8E2D5] hover:border-[#C5A059] hover:bg-[#FAF8F5] transition-all text-[#8C6D2B]"
-                              title="View Line Item Details"
-                            >
-                              <Eye className="w-3.5 h-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setEditItem(item)}
-                              className="p-1.5 rounded-lg border border-[#E8E2D5] hover:border-[#C5A059] hover:bg-[#FAF8F5] transition-all text-[#1C1A17]"
-                              title="Edit Quantity / Discount"
-                            >
-                              <Edit2 className="w-3.5 h-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleDelete(item.id)}
-                              className="p-1.5 rounded-lg border border-rose-200 text-rose-700 hover:bg-rose-50 transition-all"
-                              title="Delete Item"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
+                            {/* Actions */}
+                            <td className="p-4 text-right">
+                              <div className="flex items-center justify-end gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => setViewItem(item)}
+                                  className="p-1.5 rounded-lg border border-[#E8E2D5] hover:border-[#C5A059] hover:bg-[#FAF8F5] transition-all text-[#8C6D2B]"
+                                  title="View Line Item Details"
+                                >
+                                  <Eye className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setEditItem(item)}
+                                  className="p-1.5 rounded-lg border border-[#E8E2D5] hover:border-[#C5A059] hover:bg-[#FAF8F5] transition-all text-[#1C1A17]"
+                                  title="Edit Quantity / Discount"
+                                >
+                                  <Edit2 className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleDelete(item.id)}
+                                  className="p-1.5 rounded-lg border border-rose-200 text-rose-700 hover:bg-rose-50 transition-all"
+                                  title="Delete Item"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                  </tbody>
+                </table>
+              </div>
             </div>
+            <Pagination
+              currentPage={currentPage}
+              totalItems={filteredAndSortedItems.length}
+              itemsPerPage={itemsPerPage}
+              onPageChange={setCurrentPage}
+              onItemsPerPageChange={setItemsPerPage}
+            />
           </div>
         )}
 

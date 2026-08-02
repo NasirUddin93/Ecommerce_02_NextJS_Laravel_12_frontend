@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import React, { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import {
@@ -36,9 +36,9 @@ export default function AddProduct() {
     name: "",
     sku: "",
     description: "",
-    base_price: 0,
-    stock_quantity: 0,
-    weight: 0,
+    base_price: "",
+    stock_quantity: "",
+    weight: "",
     is_seasonal: false,
     seasonal_start_date: "",
     seasonal_end_date: "",
@@ -48,6 +48,18 @@ export default function AddProduct() {
   const [imagePreviews, setImagePreviews] = useState<ImagePreview[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [brands, setBrands] = useState<Brand[]>([]);
+  const [sizes, setSizes] = useState<{ id: number; name: string }[]>([]);
+  const [variants, setVariants] = useState<
+    {
+      description: string;
+      price_type: "same" | "custom";
+      additional_price: string;
+      stock_quantity: string;
+      imageFile: File | null;
+      imagePreview: string | null;
+    }[]
+  >([]);
+
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [notification, setNotification] = useState<{ type: "success" | "error"; message: string } | null>(null);
 
@@ -62,7 +74,8 @@ export default function AddProduct() {
           },
         });
         const catData = await safeParseJson(catRes);
-        setCategories(catData.data || catData);
+        const catRaw = catData.data ?? catData;
+        setCategories(Array.isArray(catRaw) ? catRaw : []);
 
         const brandRes = await fetch(`${apiUrl}/brands`, {
           headers: {
@@ -71,13 +84,75 @@ export default function AddProduct() {
           },
         });
         const brandData = await safeParseJson(brandRes);
-        setBrands(brandData.data || brandData);
+        const brandRaw = brandData.data ?? brandData;
+        setBrands(Array.isArray(brandRaw) ? brandRaw : []);
       } catch (error) {
         console.error("Error fetching categories/brands:", error);
       }
     };
     fetchData();
   }, []);
+
+  const addVariantRow = () => {
+    setVariants((prev) => [
+      ...prev,
+      {
+        description: "",
+        price_type: "same",
+        additional_price: "",
+        stock_quantity: "",
+        imageFile: null,
+        imagePreview: null,
+      },
+    ]);
+  };
+
+  const removeVariantRow = (index: number) => {
+    setVariants((prev) => {
+      const v = prev[index];
+      if (v?.imagePreview) {
+        URL.revokeObjectURL(v.imagePreview);
+      }
+      return prev.filter((_, i) => i !== index);
+    });
+  };
+
+  const handleVariantChange = (
+    index: number,
+    field: "description" | "price_type" | "additional_price" | "stock_quantity",
+    value: string
+  ) => {
+    setVariants((prev) => {
+      const updated = [...prev];
+      if (field === "price_type") {
+        updated[index].price_type = value as "same" | "custom";
+        if (value === "same") {
+          updated[index].additional_price = "";
+        }
+      } else {
+        updated[index][field] = value;
+      }
+      return updated;
+    });
+  };
+
+  const handleVariantImageChange = (index: number, file: File | null) => {
+    setVariants((prev) => {
+      const updated = [...prev];
+      const currentPreview = updated[index].imagePreview;
+      if (currentPreview) {
+        URL.revokeObjectURL(currentPreview);
+      }
+      if (file) {
+        updated[index].imageFile = file;
+        updated[index].imagePreview = URL.createObjectURL(file);
+      } else {
+        updated[index].imageFile = null;
+        updated[index].imagePreview = null;
+      }
+      return updated;
+    });
+  };
 
   const [skuPrefix, setSkuPrefix] = useState<string>(() => {
     if (typeof window !== "undefined") {
@@ -139,7 +214,7 @@ export default function AddProduct() {
       const target = e.target as HTMLInputElement;
       setForm({ ...form, [key]: target.checked });
     } else if (type === "number") {
-      setForm({ ...form, [key]: value === "" ? 0 : Number(value) });
+      setForm({ ...form, [key]: value });
     } else {
       setForm({ ...form, [key]: value });
     }
@@ -224,9 +299,9 @@ export default function AddProduct() {
       formData.append("name", form.name);
       formData.append("sku", form.sku);
       formData.append("description", form.description);
-      formData.append("base_price", form.base_price.toString());
-      formData.append("stock_quantity", form.stock_quantity.toString());
-      formData.append("weight", form.weight.toString());
+      formData.append("base_price", form.base_price ? form.base_price.toString() : "0");
+      formData.append("stock_quantity", form.stock_quantity ? form.stock_quantity.toString() : "0");
+      formData.append("weight", form.weight ? form.weight.toString() : "0");
       formData.append("is_seasonal", form.is_seasonal ? "1" : "0");
       formData.append("status", form.status);
 
@@ -265,9 +340,38 @@ export default function AddProduct() {
         return;
       }
 
+      const createdProduct = responseData.data;
+
+      // Save variants if any created
+      if (createdProduct && createdProduct.id && variants.length > 0) {
+        for (const v of variants) {
+          if (v.description && v.description.trim() !== "") {
+            const vFormData = new FormData();
+            vFormData.append("product_id", createdProduct.id.toString());
+            vFormData.append("color", v.description);
+            vFormData.append(
+              "additional_price",
+              v.price_type === "custom" && v.additional_price ? v.additional_price : "0"
+            );
+            vFormData.append("stock_quantity", v.stock_quantity ? v.stock_quantity : "0");
+            if (v.imageFile) {
+              vFormData.append("image", v.imageFile);
+            }
+
+            await fetch(`${apiUrl}/product-variants`, {
+              method: "POST",
+              headers: {
+                Authorization: `Bearer ${adminToken()}`,
+              },
+              body: vFormData,
+            });
+          }
+        }
+      }
+
       setNotification({
         type: "success",
-        message: "Product created successfully in atelier inventory!",
+        message: "Product & variants created successfully in atelier inventory!",
       });
 
       setForm({
@@ -276,9 +380,9 @@ export default function AddProduct() {
         name: "",
         sku: "",
         description: "",
-        base_price: 0,
-        stock_quantity: 0,
-        weight: 0,
+        base_price: "",
+        stock_quantity: "",
+        weight: "",
         is_seasonal: false,
         seasonal_start_date: "",
         seasonal_end_date: "",
@@ -287,6 +391,7 @@ export default function AddProduct() {
 
       imagePreviews.forEach((image) => URL.revokeObjectURL(image.preview));
       setImagePreviews([]);
+      setVariants([]);
 
       setTimeout(() => {
         router.push("/admin/products");
@@ -354,25 +459,164 @@ export default function AddProduct() {
                 <PackagePlus className="w-4 h-4 text-[#8C6D2B]" /> Product Attributes
               </h2>
 
-              {/* Category Dropdown */}
-              <div>
-                <label className="block text-xs font-bold uppercase tracking-wider text-[#1C1A17] mb-2 flex items-center gap-1.5">
-                  <Layers className="w-3.5 h-3.5 text-[#8C6D2B]" /> Category <span className="text-rose-500">*</span>
-                </label>
-                <select
-                  name="category_id"
-                  value={form.category_id}
-                  onChange={handleChange}
-                  className="w-full bg-[#FAF8F5] border border-[#E8E2D5] rounded-xl px-4 py-3 text-sm text-[#1C1A17] focus:outline-none focus:border-[#C5A059] focus:ring-2 focus:ring-[#C5A059]/20 transition-all font-medium"
-                  required
-                >
-                  <option value="">-- Select Category --</option>
-                  {categories.map((cat) => (
-                    <option key={cat.id} value={cat.id}>
-                      {cat.name}
-                    </option>
-                  ))}
-                </select>
+              {/* 3-Level Cascading Category Dropdowns */}
+              <div className="space-y-4 p-4 bg-[#FAF8F5]/80 rounded-2xl border border-[#E8E2D5]">
+                <div className="text-[11px] font-bold uppercase tracking-wider text-[#8C6D2B] flex items-center gap-1.5 border-b border-[#E8E2D5] pb-2">
+                  <Layers className="w-3.5 h-3.5 text-[#8C6D2B]" /> Category Hierarchy <span className="text-rose-500">*</span>
+                </div>
+
+                {/* Level 1: Parent Category */}
+                <div>
+                  <label className="block text-[11px] font-bold uppercase tracking-wider text-[#1C1A17] mb-1.5">
+                    1. Parent Category (Level 1) <span className="text-rose-500">*</span>
+                  </label>
+                  <select
+                    value={(() => {
+                      if (!form.category_id) return "";
+                      const selectedId = Number(form.category_id);
+                      // Check if selected is L1
+                      const l1 = categories.find((c) => c.id === selectedId);
+                      if (l1) return l1.id.toString();
+                      // Check if selected is L2
+                      for (const cat of categories) {
+                        const l2 = (cat.children || []).find((s) => s.id === selectedId);
+                        if (l2) return cat.id.toString();
+                        // Check if selected is L3
+                        for (const sub of cat.children || []) {
+                          const l3 = (sub.children || []).find((ch) => ch.id === selectedId);
+                          if (l3) return cat.id.toString();
+                        }
+                      }
+                      return "";
+                    })()}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setForm((prev) => ({ ...prev, category_id: val }));
+                    }}
+                    className="w-full bg-white border border-[#E8E2D5] rounded-xl px-4 py-2.5 text-xs text-[#1C1A17] focus:outline-none focus:border-[#C5A059] font-medium shadow-inner"
+                    required
+                  >
+                    <option value="">-- Select Parent Category (L1) --</option>
+                    {categories
+                      .filter((cat) => !cat.parent_id)
+                      .map((cat) => (
+                        <option key={cat.id} value={cat.id}>
+                          {cat.name}
+                        </option>
+                      ))}
+                  </select>
+                </div>
+
+                {/* Level 2: Sub-Category */}
+                {(() => {
+                  if (!form.category_id) return null;
+                  const selectedId = Number(form.category_id);
+                  let parentCat: Category | undefined;
+                  let selectedSubId = "";
+
+                  // Find parent L1 category
+                  for (const cat of categories) {
+                    if (cat.id === selectedId) {
+                      parentCat = cat;
+                      break;
+                    }
+                    const l2 = (cat.children || []).find((s) => s.id === selectedId);
+                    if (l2) {
+                      parentCat = cat;
+                      selectedSubId = l2.id.toString();
+                      break;
+                    }
+                    for (const sub of cat.children || []) {
+                      const l3 = (sub.children || []).find((ch) => ch.id === selectedId);
+                      if (l3) {
+                        parentCat = cat;
+                        selectedSubId = sub.id.toString();
+                        break;
+                      }
+                    }
+                  }
+
+                  const subCategories = parentCat?.children || [];
+                  if (subCategories.length === 0) return null;
+
+                  return (
+                    <div>
+                      <label className="block text-[11px] font-bold uppercase tracking-wider text-[#1C1A17] mb-1.5">
+                        2. Sub-Category (Level 2)
+                      </label>
+                      <select
+                        value={selectedSubId}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setForm((prev) => ({
+                            ...prev,
+                            category_id: val || (parentCat ? parentCat.id.toString() : ""),
+                          }));
+                        }}
+                        className="w-full bg-white border border-[#E8E2D5] rounded-xl px-4 py-2.5 text-xs text-[#1C1A17] focus:outline-none focus:border-[#C5A059] font-medium shadow-inner"
+                      >
+                        <option value="">-- Select Sub-Category (L2) Optional --</option>
+                        {subCategories.map((sub) => (
+                          <option key={sub.id} value={sub.id}>
+                            {sub.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  );
+                })()}
+
+                {/* Level 3: Child Category */}
+                {(() => {
+                  if (!form.category_id) return null;
+                  const selectedId = Number(form.category_id);
+                  let subCat: Category | undefined;
+                  let selectedChildId = "";
+
+                  for (const cat of categories) {
+                    for (const sub of cat.children || []) {
+                      if (sub.id === selectedId) {
+                        subCat = sub;
+                        break;
+                      }
+                      const l3 = (sub.children || []).find((ch) => ch.id === selectedId);
+                      if (l3) {
+                        subCat = sub;
+                        selectedChildId = l3.id.toString();
+                        break;
+                      }
+                    }
+                  }
+
+                  const childCategories = subCat?.children || [];
+                  if (childCategories.length === 0) return null;
+
+                  return (
+                    <div>
+                      <label className="block text-[11px] font-bold uppercase tracking-wider text-[#1C1A17] mb-1.5">
+                        3. Child Category (Level 3)
+                      </label>
+                      <select
+                        value={selectedChildId}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setForm((prev) => ({
+                            ...prev,
+                            category_id: val || (subCat ? subCat.id.toString() : ""),
+                          }));
+                        }}
+                        className="w-full bg-white border border-[#E8E2D5] rounded-xl px-4 py-2.5 text-xs text-[#1C1A17] focus:outline-none focus:border-[#C5A059] font-medium shadow-inner"
+                      >
+                        <option value="">-- Select Child Category (L3) Optional --</option>
+                        {childCategories.map((child) => (
+                          <option key={child.id} value={child.id}>
+                            {child.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  );
+                })()}
               </div>
 
               {/* Brand Dropdown */}
@@ -530,54 +774,168 @@ export default function AddProduct() {
                 <input
                   type="number"
                   name="weight"
-                  placeholder="0.00"
+                  placeholder="0.000"
                   value={form.weight}
                   onChange={handleChange}
                   className="w-full bg-[#FAF8F5] border border-[#E8E2D5] rounded-xl px-4 py-3 text-sm text-[#1C1A17] focus:outline-none focus:border-[#C5A059] focus:ring-2 focus:ring-[#C5A059]/20 transition-all font-mono font-medium"
-                  step="0.01"
+                  step="0.001"
                   min="0"
                 />
               </div>
 
-              {/* Seasonal Toggle */}
-              <div className="p-4 bg-[#FAF8F5] border border-[#E8E2D5] rounded-xl flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <Calendar className="w-4 h-4 text-[#8C6D2B]" />
-                  <span className="text-xs font-bold uppercase tracking-wider text-[#1C1A17]">Seasonal Curation?</span>
+              {/* Product Variations / Options Section */}
+              <div className="space-y-4 p-4 bg-[#FAF8F5]/80 rounded-2xl border border-[#E8E2D5]">
+                <div className="flex items-center justify-between border-b border-[#E8E2D5] pb-2">
+                  <div className="text-[11px] font-bold uppercase tracking-wider text-[#8C6D2B] flex items-center gap-1.5">
+                    <Sparkles className="w-3.5 h-3.5 text-[#8C6D2B]" /> Product Variations & Options
+                  </div>
+                  <button
+                    type="button"
+                    onClick={addVariantRow}
+                    className="px-3 py-1.5 bg-[#1C1A17] hover:bg-[#C5A059] text-white text-[10px] font-bold uppercase tracking-wider rounded-lg transition-all flex items-center gap-1 cursor-pointer"
+                  >
+                    <PlusCircle className="w-3 h-3 text-[#D4AF37]" />
+                    <span>Add Variation</span>
+                  </button>
                 </div>
-                <input
-                  type="checkbox"
-                  name="is_seasonal"
-                  checked={form.is_seasonal}
-                  onChange={handleChange}
-                  className="w-4 h-4 accent-[#C5A059] rounded cursor-pointer"
-                />
-              </div>
 
-              {form.is_seasonal && (
-                <div className="grid grid-cols-2 gap-4 p-4 border border-[#C5A059]/40 rounded-xl bg-[#FAF8F5]/80">
-                  <div>
-                    <label className="block text-xs font-bold uppercase tracking-wider text-[#1C1A17] mb-1">Start Date</label>
-                    <input
-                      type="date"
-                      name="seasonal_start_date"
-                      value={form.seasonal_start_date}
-                      onChange={handleChange}
-                      className="w-full bg-white border border-[#E8E2D5] rounded-lg p-2 text-xs text-[#1C1A17]"
-                    />
+                {variants.length === 0 ? (
+                  <p className="text-xs text-[#6E685E] font-light text-center py-2">
+                    No variation options added yet. Click <strong className="text-[#1C1A17]">+ Add Variation</strong> to configure variant options.
+                  </p>
+                ) : (
+                  <div className="space-y-3">
+                    {variants.map((v, idx) => (
+                      <div
+                        key={idx}
+                        className="p-3 bg-white border border-[#E8E2D5] rounded-xl space-y-2.5 relative shadow-sm"
+                      >
+                        <div className="flex items-center justify-between">
+                          <span className="text-[10px] font-mono font-bold text-[#8C6D2B] uppercase">
+                            Variation Option #{idx + 1}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => removeVariantRow(idx)}
+                            className="text-rose-600 hover:text-rose-800 text-xs font-bold transition-colors p-1"
+                            title="Remove Variation"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+
+                        <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
+                          {/* Description */}
+                          <div className="md:col-span-5">
+                            <label className="block text-[10px] font-bold text-[#5A554C] uppercase mb-1">
+                              Description / Title <span className="text-rose-500">*</span>
+                            </label>
+                            <input
+                              type="text"
+                              placeholder="e.g. 128GB Black, 256GB Gold, Large / Red"
+                              value={v.description}
+                              onChange={(e) => handleVariantChange(idx, "description", e.target.value)}
+                              className="w-full bg-[#FAF8F5] border border-[#E8E2D5] rounded-lg px-3 py-2 text-xs text-[#1C1A17] font-medium"
+                              required
+                            />
+                          </div>
+
+                          {/* Price Option */}
+                          <div className="md:col-span-4">
+                            <label className="block text-[10px] font-bold text-[#5A554C] uppercase mb-1">
+                              Price Option
+                            </label>
+                            <select
+                              value={v.price_type}
+                              onChange={(e) => handleVariantChange(idx, "price_type", e.target.value)}
+                              className="w-full bg-[#FAF8F5] border border-[#E8E2D5] rounded-lg px-2.5 py-2 text-xs text-[#1C1A17] font-medium"
+                            >
+                              <option value="same">Same as Base Price</option>
+                              <option value="custom">Custom Additional Price (+৳)</option>
+                            </select>
+                          </div>
+
+                          {/* Extra Price field (only visible if Custom is selected) */}
+                          <div className="md:col-span-3">
+                            <label className="block text-[10px] font-bold text-[#5A554C] uppercase mb-1">
+                              {v.price_type === "custom" ? "Extra Price (+৳)" : "Extra Price"}
+                            </label>
+                            <input
+                              type="number"
+                              placeholder={v.price_type === "same" ? "0 (Same)" : "e.g. 500"}
+                              value={v.additional_price}
+                              onChange={(e) => handleVariantChange(idx, "additional_price", e.target.value)}
+                              disabled={v.price_type === "same"}
+                              className="w-full bg-[#FAF8F5] border border-[#E8E2D5] rounded-lg px-2.5 py-2 text-xs text-[#1C1A17] font-mono disabled:opacity-50 disabled:bg-gray-100"
+                              step="0.01"
+                              min="0"
+                            />
+                          </div>
+                        </div>
+
+                        {/* Stock Qty & Thumbnail Upload */}
+                        <div className="pt-2 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2.5 border-t border-gray-100">
+                          {/* Variant Thumbnail File Upload */}
+                          <div className="flex items-center gap-2">
+                            <label className="text-[10px] font-bold text-[#5A554C] uppercase flex items-center gap-1">
+                              <UploadCloud className="w-3 h-3 text-[#8C6D2B]" /> Thumbnail:
+                            </label>
+
+                            {v.imagePreview ? (
+                              <div className="flex items-center gap-2 bg-[#FAF8F5] border border-[#E8E2D5] rounded-lg px-2 py-1">
+                                <img
+                                  src={v.imagePreview}
+                                  alt="Variant thumbnail"
+                                  className="w-7 h-7 object-cover rounded border border-[#E8E2D5]"
+                                />
+                                <span className="text-[10px] font-semibold text-[#1C1A17] truncate max-w-[100px]">
+                                  {v.imageFile?.name}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => handleVariantImageChange(idx, null)}
+                                  className="text-rose-500 hover:text-rose-700 text-[10px] font-bold ml-1"
+                                  title="Remove image"
+                                >
+                                  ✕
+                                </button>
+                              </div>
+                            ) : (
+                              <label className="cursor-pointer px-2.5 py-1 bg-[#FAF8F5] hover:bg-[#FAF8F5]/80 border border-[#E8E2D5] rounded-lg text-[10px] font-bold uppercase tracking-wider text-[#8C6D2B] transition-all inline-flex items-center gap-1">
+                                <span>Upload Image</span>
+                                <input
+                                  type="file"
+                                  accept="image/jpg,image/jpeg,image/png,image/webp"
+                                  className="hidden"
+                                  onChange={(e) => {
+                                    if (e.target.files && e.target.files[0]) {
+                                      handleVariantImageChange(idx, e.target.files[0]);
+                                    }
+                                  }}
+                                />
+                              </label>
+                            )}
+                          </div>
+
+                          <div className="flex items-center gap-2 self-end sm:self-auto">
+                            <label className="text-[10px] font-bold text-[#5A554C] uppercase">
+                              Stock Qty:
+                            </label>
+                            <input
+                              type="number"
+                              placeholder="0"
+                              value={v.stock_quantity}
+                              onChange={(e) => handleVariantChange(idx, "stock_quantity", e.target.value)}
+                              className="w-24 bg-[#FAF8F5] border border-[#E8E2D5] rounded-lg px-2.5 py-1 text-xs text-[#1C1A17] font-mono text-right"
+                              min="0"
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    ))}
                   </div>
-                  <div>
-                    <label className="block text-xs font-bold uppercase tracking-wider text-[#1C1A17] mb-1">End Date</label>
-                    <input
-                      type="date"
-                      name="seasonal_end_date"
-                      value={form.seasonal_end_date}
-                      onChange={handleChange}
-                      className="w-full bg-white border border-[#E8E2D5] rounded-lg p-2 text-xs text-[#1C1A17]"
-                    />
-                  </div>
-                </div>
-              )}
+                )}
+              </div>
 
               {/* Status */}
               <div>

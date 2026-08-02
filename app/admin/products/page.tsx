@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { apiUrl, adminToken, localBaseUrl } from "../../common/http";
 import AdminLayout from "../AdminLayout";
 import Pagination from "../components/Pagination";
+import TopControlBar from "../components/TopControlBar";
 import { Product } from "./product";
 
 export default function ProductList() {
@@ -15,6 +16,8 @@ export default function ProductList() {
   const [currentPage, setCurrentPage] = useState(1);
   const [itemsPerPage, setItemsPerPage] = useState(10);
 
+  const [statusFilter, setStatusFilter] = useState<string>("all");
+
   const getImageUrl = (imageUrl: string) => {
     if (!imageUrl) return '';
     if (imageUrl.startsWith('http')) return imageUrl;
@@ -24,13 +27,15 @@ export default function ProductList() {
 
   const fetchProducts = async () => {
     try {
-      const res = await fetch(`${apiUrl}/products`, {
+      const res = await fetch(`${apiUrl}/products?status=all`, {
         headers: { Authorization: `Bearer ${adminToken()}` },
       });
       const data = await res.json();
-      setProducts(data.data || data);        
+      const list = data.data ?? data;
+      setProducts(Array.isArray(list) ? list : []);
     } catch (err) {
       console.error("Error fetching products:", err);
+      setProducts([]);
     } finally {
       setLoading(false);
     }
@@ -58,9 +63,11 @@ export default function ProductList() {
     }
   };
 
-  const filteredProducts = products.filter((p) =>
-    p.name.toLowerCase().includes(search.toLowerCase())
-  );
+  const filteredProducts = products.filter((p) => {
+    const matchesSearch = p.name.toLowerCase().includes(search.toLowerCase()) || p.sku?.toLowerCase().includes(search.toLowerCase());
+    const matchesStatus = statusFilter === "all" || p.status === statusFilter;
+    return matchesSearch && matchesStatus;
+  });
 
   const paginatedProducts = filteredProducts.slice(
     (currentPage - 1) * itemsPerPage,
@@ -73,7 +80,7 @@ export default function ProductList() {
 
   useEffect(() => {
     setCurrentPage(1);
-  }, [search]);
+  }, [search, statusFilter]);
 
   return (
     <AdminLayout>
@@ -90,14 +97,25 @@ export default function ProductList() {
             </h1>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
+            {/* Status Filter Dropdown */}
+            <select
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value)}
+              className="px-3.5 py-2.5 bg-white border border-[#E8E2D5] text-[#1C1A17] text-xs font-semibold rounded-xl focus:outline-none focus:border-[#1C1A17] transition-all shadow-inner cursor-pointer"
+            >
+              <option value="all">All Statuses</option>
+              <option value="active">Active Only</option>
+              <option value="inactive">Inactive Only</option>
+            </select>
+
             <div className="relative">
               <input
                 type="text"
                 placeholder="Search catalog..."
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                className="w-64 pl-4 pr-4 py-2.5 bg-white border border-[#E8E2D5] text-[#1C1A17] text-xs placeholder-[#9E988D] rounded-xl focus:outline-none focus:border-[#1C1A17] transition-all shadow-inner"
+                className="w-56 sm:w-64 pl-4 pr-4 py-2.5 bg-white border border-[#E8E2D5] text-[#1C1A17] text-xs placeholder-[#9E988D] rounded-xl focus:outline-none focus:border-[#1C1A17] transition-all shadow-inner"
               />
             </div>
             <a
@@ -119,6 +137,13 @@ export default function ProductList() {
           </div>
         ) : (
           <div className="space-y-4">
+            <TopControlBar
+              itemsPerPage={itemsPerPage}
+              totalItems={filteredProducts.length}
+              onItemsPerPageChange={setItemsPerPage}
+              onPageChange={setCurrentPage}
+              itemLabel="products"
+            />
             <div className="overflow-x-auto bg-white/90 backdrop-blur-md rounded-2xl border border-[#E8E2D5] shadow-sm">
               <table className="w-full text-xs text-left border-collapse">
                 <thead>
@@ -129,7 +154,7 @@ export default function ProductList() {
                     <th className="p-4">Brand</th>
                     <th className="p-4">Valuation</th>
                     <th className="p-4">Stock Quantity</th>
-                    <th className="p-4">Availability</th>
+                    <th className="p-4">Status</th>
                     <th className="p-4 text-right">Actions</th>
                   </tr>
                 </thead>
@@ -167,13 +192,16 @@ export default function ProductList() {
                       <td className="p-4 font-mono font-bold text-[#5A554C]">{product.stock_quantity}</td>
                       <td className="p-4">
                         <span
-                          className={`inline-flex items-center gap-1 px-3 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider ${
-                            product.status === "active" || (product.stock_quantity > 0)
-                              ? "bg-[#FAF8F5] border border-[#C5A059]/40 text-[#8C6D2B]"
-                              : "bg-[#FFF9EE] border border-[#C5A059]/30 text-rose-700"
+                          className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider ${
+                            product.status === "active"
+                              ? "bg-emerald-50 border border-emerald-300 text-emerald-800"
+                              : "bg-rose-50 border border-rose-300 text-rose-800"
                           }`}
                         >
-                          {product.status || "In Atelier"}
+                          <span className={`w-1.5 h-1.5 rounded-full ${
+                            product.status === "active" ? "bg-emerald-600" : "bg-rose-600"
+                          }`} />
+                          {product.status === "active" ? "Active" : "Inactive"}
                         </span>
                       </td>
                       <td className="p-4 text-right">

@@ -1,7 +1,7 @@
 export interface ProductImage {
-  id: number;
+  id?: number;
   image_url: string;
-  is_primary: boolean;
+  is_primary?: boolean;
 }
 
 export interface Product {
@@ -13,5 +13,5 @@ export interface Product {
   status: string;
   category?: { name: string };
   brand?: { name: string };
-  images?: { image_url: string }[];
+  images?: ProductImage[];
 }

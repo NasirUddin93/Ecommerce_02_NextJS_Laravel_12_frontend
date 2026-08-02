@@ -1,4 +1,5 @@
 "use client";
+export const dynamic = "force-dynamic";
 
 import React, { useState, useMemo, useEffect, Suspense } from "react";
 import { addToWishlist } from "../common/wishlist";
@@ -8,6 +9,7 @@ import { saleBanners } from "../data/mockSale";
 
 const sortOptions = [
   { value: "discount-high", label: "Discount: High to Low", field: "discount", order: "desc" },
+  { value: "discount-low", label: "Discount: Low to High", field: "discount", order: "asc" },
   { value: "price-low", label: "Price: Low to High", field: "price", order: "asc" },
   { value: "price-high", label: "Price: High to Low", field: "price", order: "desc" },
   { value: "ending-soon", label: "Ending Soonest", field: "saleEndDate", order: "asc" },
@@ -48,6 +50,7 @@ interface ApiProduct {
   category?: { id: number; name: string };
   brand?: { id: number; name: string };
   images?: { image_url: string }[];
+  reviews?: { id: number; rating: number }[];
   description?: string;
 }
 
@@ -97,10 +100,11 @@ const SaleContent: React.FC = () => {
         }
 
         if (Array.isArray(productList)) {
+          const activeProducts = productList.filter((p: any) => p.status === 'active' || p.status === undefined);
           const saleProducts: SaleProduct[] = [];
           const now = new Date();
 
-          productList.forEach((p: ApiProduct, index: number) => {
+          activeProducts.forEach((p: ApiProduct, index: number) => {
             // Find active valid discount matching product_id or category_id
             const matchedDiscount = Array.isArray(discountList)
               ? discountList.find((d: any) => {
@@ -110,8 +114,21 @@ const SaleContent: React.FC = () => {
                   if (!matchesTarget) return false;
                   
                   // Check date validity
-                  if (d.valid_from && new Date(d.valid_from) > now) return false;
-                  if (d.valid_to && new Date(d.valid_to) < now) return false;
+                  if (d.valid_from) {
+                    const validFrom = new Date(d.valid_from);
+                    if (typeof d.valid_from === 'string' && d.valid_from.length <= 10) {
+                      validFrom.setHours(0, 0, 0, 0);
+                    }
+                    if (!isNaN(validFrom.getTime()) && validFrom > now) return false;
+                  }
+                  if (d.valid_to) {
+                    const validTo = new Date(d.valid_to);
+                    // If valid_to is date-only (like 2026-07-31), set to end of day
+                    if (typeof d.valid_to === 'string' && d.valid_to.length <= 10) {
+                      validTo.setHours(23, 59, 59, 999);
+                    }
+                    if (!isNaN(validTo.getTime()) && validTo < now) return false;
+                  }
 
                   return true;
                 })
@@ -123,15 +140,21 @@ const SaleContent: React.FC = () => {
               const discountValue = Number(matchedDiscount.discount_value || 0);
               const discountPercent = matchedDiscount.discount_type === 'percentage' 
                 ? discountValue 
-                : Math.round((discountValue / basePrice) * 100);
+                : Math.max(1, Math.round((discountValue / basePrice) * 100));
               
-              if (discountPercent > 0) {
+              if (discountPercent > 0 || discountValue > 0) {
                 const salePrice = matchedDiscount.discount_type === 'percentage'
                   ? Math.round(basePrice * (1 - discountPercent / 100))
                   : Math.max(0, basePrice - discountValue);
                 
                 const originalPrice = basePrice;
                 const saleEndDate = matchedDiscount.valid_to || new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
+
+                const productReviews = p.reviews || [];
+                const reviewCount = productReviews.length;
+                const avgRating = reviewCount > 0
+                  ? productReviews.reduce((sum: number, r: any) => sum + (Number(r.rating) || 0), 0) / reviewCount
+                  : 0;
 
                 saleProducts.push({
                   id: String(p.id),
@@ -143,8 +166,8 @@ const SaleContent: React.FC = () => {
                   category: p.category?.name || "Curation",
                   categoryId: p.category_id || p.category?.id,
                   subcategory: "Outlet",
-                  rating: 4.8,
-                  reviewCount: 12 + index,
+                  rating: avgRating,
+                  reviewCount: reviewCount,
                   stock: Number(p.stock_quantity),
                   discount: discountPercent,
                   discountType: matchedDiscount.discount_type || "percentage",
@@ -154,7 +177,7 @@ const SaleContent: React.FC = () => {
                   tags: ["sale", "concession"],
                   description: p.description || "",
                   variants: [],
-                  unitsSold: 5 + index * 2,
+                  unitsSold: Number((p as any).sales_count || 0),
                   discountTier: discountPercent >= 25 ? "hot" : "popular",
                 });
               }
@@ -162,6 +185,12 @@ const SaleContent: React.FC = () => {
           });
 
           setProducts(saleProducts);
+
+          const maxPrice = saleProducts.length > 0 ? Math.max(...saleProducts.map((p) => p.price)) : 100000;
+          setFilters((prev) => ({
+            ...prev,
+            priceRange: [prev.priceRange[0], Math.max(prev.priceRange[1], maxPrice)],
+          }));
 
           // If category query param is present, pre-select category
           if (categoryParam) {
@@ -216,6 +245,42 @@ const SaleContent: React.FC = () => {
     return { days, hours, minutes, seconds, isEndingSoon };
   };
 
+  const [categoriesTree, setCategoriesTree] = useState<any[]>([]);
+
+  useEffect(() => {
+    const fetchCategoriesTree = async () => {
+      try {
+        const res = await fetch(`${apiUrl}/categories/tree`);
+        const json = await res.json();
+        const data = json.data || json;
+        if (Array.isArray(data)) setCategoriesTree(data);
+      } catch (err) {}
+    };
+    fetchCategoriesTree();
+  }, []);
+
+  const getSelectedCategoryNames = useMemo(() => {
+    if (filters.categories.length === 0) return new Set<string>();
+    const names = new Set<string>(filters.categories);
+
+    const collectDescendants = (nodes: any[]) => {
+      nodes.forEach((node) => {
+        if (names.has(node.name)) {
+          const addAll = (n: any) => {
+            names.add(n.name);
+            if (n.children && n.children.length > 0) n.children.forEach(addAll);
+          };
+          if (node.children && node.children.length > 0) node.children.forEach(addAll);
+        } else if (node.children && node.children.length > 0) {
+          collectDescendants(node.children);
+        }
+      });
+    };
+
+    collectDescendants(categoriesTree);
+    return names;
+  }, [filters.categories, categoriesTree]);
+
   // Filter and sort products
   const filteredAndSortedProducts = useMemo(() => {
     let filtered = products.filter((product) => {
@@ -230,8 +295,8 @@ const SaleContent: React.FC = () => {
         return false;
       }
 
-      // Category filter
-      if (filters.categories.length > 0 && !filters.categories.includes(product.category)) {
+      // Category filter (includes descendant subcategories)
+      if (filters.categories.length > 0 && !getSelectedCategoryNames.has(product.category)) {
         return false;
       }
 
@@ -253,7 +318,7 @@ const SaleContent: React.FC = () => {
         return false;
       }
 
-      // Rating filter
+      // Rating filter (only filter if user explicitly selected a rating range)
       if (filters.ratings.length > 0 && !filters.ratings.some((r) => product.rating >= r)) {
         return false;
       }
@@ -281,14 +346,19 @@ const SaleContent: React.FC = () => {
 
       // Sale type filter
       if (filters.saleType !== "all") {
-        if (filters.saleType === "flash-sale" && !product.tags.includes("flash-sale")) {
-          return false;
+        if (filters.saleType === "flash-sale") {
+          // Flash sale: items ending within 7 days or explicitly tagged
+          const endMs = new Date(product.saleEndDate).getTime();
+          const isEndingSoon = !isNaN(endMs) && (endMs - currentTime.getTime()) <= 7 * 24 * 60 * 60 * 1000;
+          if (!isEndingSoon && !product.tags.includes("flash-sale")) {
+            return false;
+          }
         }
-        if (filters.saleType === "clearance" && !product.tags.includes("clearance")) {
-          return false;
-        }
-        if (filters.saleType === "weekly-deals" && !product.tags.includes("weekly-deal")) {
-          return false;
+        if (filters.saleType === "clearance") {
+          // Clearance: items with 40%+ discount or low stock or explicitly tagged
+          if (product.discount < 40 && product.stock > 3 && !product.tags.includes("clearance")) {
+            return false;
+          }
         }
       }
 
@@ -397,8 +467,8 @@ const SaleContent: React.FC = () => {
     setFilters({
       categories: [],
       brands: [],
-      priceRange: [0, 1500],
-      discountRange: [0, 80],
+      priceRange: [0, 100000],
+      discountRange: [0, 100],
       ratings: [],
       tags: [],
       availability: "all",
@@ -434,9 +504,9 @@ const SaleContent: React.FC = () => {
       filters.ratings.length > 0 ||
       filters.tags.length > 0 ||
       filters.priceRange[0] > 0 ||
-      filters.priceRange[1] < 1500 ||
+      filters.priceRange[1] < 100000 ||
       filters.discountRange[0] > 0 ||
-      filters.discountRange[1] < 80 ||
+      filters.discountRange[1] < 100 ||
       filters.availability !== "all" ||
       filters.discountType.length < 3 ||
       filters.saleType !== "all" ||
@@ -445,7 +515,42 @@ const SaleContent: React.FC = () => {
   }, [filters, searchQuery]);
 
   const mainBanner = saleBanners[0];
-  const mainBannerCountdown = mainBanner ? getCountdownTimer(mainBanner.endDate) : null;
+  
+  // Find the product/discount with the latest expiration date (or fallback to banner)
+  const maxSaleEndDate = useMemo(() => {
+    const targetProducts = filteredAndSortedProducts.length > 0 ? filteredAndSortedProducts : products;
+    if (targetProducts.length === 0) return mainBanner?.endDate;
+    let maxTime = 0;
+    let maxDateStr = "";
+    targetProducts.forEach((p) => {
+      if (p.saleEndDate) {
+        const time = new Date(p.saleEndDate).getTime();
+        if (!isNaN(time) && time > maxTime) {
+          maxTime = time;
+          maxDateStr = p.saleEndDate;
+        }
+      }
+    });
+    return maxDateStr || mainBanner?.endDate;
+  }, [filteredAndSortedProducts, products, mainBanner]);
+
+  // Compute highest product discount percentage
+  const maxDiscountPercent = useMemo(() => {
+    if (products.length === 0) return 70;
+    return Math.max(...products.map((p) => p.discount || 0), 0);
+  }, [products]);
+
+  const dynamicBanner = useMemo(() => {
+    if (!mainBanner) return undefined;
+    return {
+      ...mainBanner,
+      discount: maxDiscountPercent > 0 ? `${maxDiscountPercent}% OFF` : mainBanner.discount,
+    };
+  }, [mainBanner, maxDiscountPercent]);
+
+  const mainBannerCountdown = useMemo(() => {
+    return maxSaleEndDate ? getCountdownTimer(maxSaleEndDate) : null;
+  }, [maxSaleEndDate, currentTime]);
 
   return (
     <MainLayout>
@@ -490,11 +595,11 @@ const SaleContent: React.FC = () => {
             </nav>
 
             {/* Main Sale Banner Wrapper */}
-            {products.length > 0 && mainBanner && mainBannerCountdown && (
+            {products.length > 0 && dynamicBanner && mainBannerCountdown && (
               <SaleBanner
-                banner={mainBanner}
+                banner={dynamicBanner}
                 countdownTimer={mainBannerCountdown}
-                onCtaClick={() => handleBannerCtaClick(mainBanner.ctaLink)}
+                onCtaClick={() => handleBannerCtaClick(dynamicBanner.ctaLink || "/")}
               />
             )}
 

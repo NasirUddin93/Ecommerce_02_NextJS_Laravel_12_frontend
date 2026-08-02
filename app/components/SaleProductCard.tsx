@@ -190,12 +190,12 @@ const SaleProductCard: React.FC<SaleProductCardProps> = ({
               {/* Stock Status */}
               <div className="absolute bottom-3 left-3">
                 {product.stock > 0 ? (
-                  <span className="bg-green-100 text-green-800 px-2 py-1 rounded text-xs font-medium">
-                    {product.stock} left
+                  <span className="bg-emerald-100 text-emerald-800 border border-emerald-200 px-2 py-1 rounded text-xs font-semibold">
+                    In Stock ({product.stock})
                   </span>
                 ) : (
-                  <span className="bg-red-100 text-red-800 px-2 py-1 rounded text-xs font-medium">
-                    Out of Stock
+                  <span className="bg-rose-100 text-rose-800 border border-rose-200 px-2 py-1 rounded text-xs font-semibold">
+                    Out of Stock (0)
                   </span>
                 )}
               </div>
@@ -347,11 +347,11 @@ const SaleProductCard: React.FC<SaleProductCardProps> = ({
           <div className="absolute bottom-3 left-3 z-10">
             {product.stock > 0 ? (
               <span className="bg-white/90 backdrop-blur-md text-emerald-800 border border-emerald-200 px-3 py-1 rounded-full text-[9px] font-bold uppercase tracking-wider shadow-sm">
-                {product.stock} Units Left
+                In Stock ({product.stock})
               </span>
             ) : (
               <span className="bg-white/90 backdrop-blur-md text-rose-800 border border-rose-200 px-3 py-1 rounded-full text-[9px] font-bold uppercase tracking-wider shadow-sm">
-                Vault Reserved
+                Out of Stock (0)
               </span>
             )}
           </div>
@@ -414,13 +414,13 @@ const SaleProductCard: React.FC<SaleProductCardProps> = ({
               <span className="text-[11px] font-mono text-[#8C6D2B]">({product.reviewCount})</span>
             </div>
 
-            {/* Savings Info Bar */}
+            {/* Savings & Sales Info Bar */}
             <div className="flex items-center justify-between text-xs mb-4 p-2.5 bg-[#FAF8F5] border border-[#E8E2D5] rounded-xl">
               <span className="text-[#2E7D32] font-semibold">
                 Save ৳{Math.round(calculateSavings())}
               </span>
-              <span className="text-[#8C6D2B] font-mono text-[11px]">
-                {product.unitsSold.toLocaleString()} Claimed
+              <span className="text-[#8C6D2B] font-mono text-[11px] font-bold">
+                {product.unitsSold.toLocaleString()} Sold
               </span>
             </div>
           </div>

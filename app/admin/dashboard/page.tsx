@@ -154,35 +154,35 @@ export default function DashboardPage() {
   // ── Metric cards ──
   const metrics = data
     ? [
-        {
-          title: "Curated Masterpieces",
-          value: data.metrics.total_products.toString(),
-          subtext: "Active Products in Catalog",
-          growth: `${data.metrics.total_products > 0 ? "+" : ""}${data.metrics.total_products} total`,
-          icon: Package,
-        },
-        {
-          title: "Patron Reservations",
-          value: data.metrics.total_orders.toString(),
-          subtext: "Total Order Volume",
-          growth: `${(data.orders_by_status?.delivered || 0)} delivered`,
-          icon: ShoppingBag,
-        },
-        {
-          title: "Cumulative Gross Revenue",
-          value: `৳${data.metrics.total_revenue.toLocaleString()}`,
-          subtext: "Verified Atelier Inflow",
-          growth: `${data.metrics.total_users} active patrons`,
-          icon: DollarSign,
-        },
-        {
-          title: "Salon VIP Engagement",
-          value: data.metrics.total_users.toString(),
-          subtext: "Registered Patrons",
-          growth: `${orderStatusData.reduce((a, b) => a + b.value, 0)} total orders`,
-          icon: Users,
-        },
-      ]
+      {
+        title: "Curated Masterpieces",
+        value: data.metrics.total_products.toString(),
+        subtext: "Active Products in Catalog",
+        growth: `${data.metrics.total_products > 0 ? "+" : ""}${data.metrics.total_products} total`,
+        icon: Package,
+      },
+      {
+        title: "Patron Reservations",
+        value: data.metrics.total_orders.toString(),
+        subtext: "Total Order Volume",
+        growth: `${(data.orders_by_status?.delivered || 0)} delivered`,
+        icon: ShoppingBag,
+      },
+      {
+        title: "Cumulative Gross Revenue",
+        value: `৳${data.metrics.total_revenue.toLocaleString()}`,
+        subtext: "Verified Atelier Inflow",
+        growth: `${data.metrics.total_users} active patrons`,
+        icon: DollarSign,
+      },
+      {
+        title: "Salon VIP Engagement",
+        value: data.metrics.total_users.toString(),
+        subtext: "Registered Patrons",
+        growth: `${orderStatusData.reduce((a, b) => a + b.value, 0)} total orders`,
+        icon: Users,
+      },
+    ]
     : [];
 
   return (
@@ -220,7 +220,7 @@ export default function DashboardPage() {
         {/* ─── 2. METRIC CARDS ─── */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
           {loading ? (
-            [1,2,3,4].map((i) => (
+            [1, 2, 3, 4].map((i) => (
               <div key={i} className="bg-white/80 backdrop-blur-md rounded-2xl p-6 border border-[#E8E2D5] shadow-sm space-y-3 animate-pulse">
                 <div className="flex items-center justify-between">
                   <div className="h-3 w-24 bg-[#E8E2D5] rounded" />
@@ -278,25 +278,22 @@ export default function DashboardPage() {
                 <div className="flex items-center gap-1 bg-[#FAF8F5] p-1 rounded-xl border border-[#E8E2D5]">
                   <button
                     onClick={() => setTimeframe("weekly")}
-                    className={`px-3 py-1 text-[10px] font-bold uppercase tracking-wider rounded-lg transition-all ${
-                      timeframe === "weekly" ? "bg-[#8C6D2B] text-white shadow-sm" : "text-[#6E685E] hover:text-[#1C1A17]"
-                    }`}
+                    className={`px-3 py-1 text-[10px] font-bold uppercase tracking-wider rounded-lg transition-all ${timeframe === "weekly" ? "bg-[#8C6D2B] text-white shadow-sm" : "text-[#6E685E] hover:text-[#1C1A17]"
+                      }`}
                   >
                     Weekly
                   </button>
                   <button
                     onClick={() => setTimeframe("monthly")}
-                    className={`px-3 py-1 text-[10px] font-bold uppercase tracking-wider rounded-lg transition-all ${
-                      timeframe === "monthly" ? "bg-[#8C6D2B] text-white shadow-sm" : "text-[#6E685E] hover:text-[#1C1A17]"
-                    }`}
+                    className={`px-3 py-1 text-[10px] font-bold uppercase tracking-wider rounded-lg transition-all ${timeframe === "monthly" ? "bg-[#8C6D2B] text-white shadow-sm" : "text-[#6E685E] hover:text-[#1C1A17]"
+                      }`}
                   >
                     Monthly
                   </button>
                   <button
                     onClick={() => setTimeframe("yearly")}
-                    className={`px-3 py-1 text-[10px] font-bold uppercase tracking-wider rounded-lg transition-all ${
-                      timeframe === "yearly" ? "bg-[#8C6D2B] text-white shadow-sm" : "text-[#6E685E] hover:text-[#1C1A17]"
-                    }`}
+                    className={`px-3 py-1 text-[10px] font-bold uppercase tracking-wider rounded-lg transition-all ${timeframe === "yearly" ? "bg-[#8C6D2B] text-white shadow-sm" : "text-[#6E685E] hover:text-[#1C1A17]"
+                      }`}
                   >
                     Yearly
                   </button>
@@ -306,25 +303,22 @@ export default function DashboardPage() {
                 <div className="flex items-center gap-1 bg-[#FAF8F5] p-1 rounded-xl border border-[#E8E2D5]">
                   <button
                     onClick={() => setChartType("area")}
-                    className={`px-3 py-1 text-[10px] font-bold uppercase tracking-wider rounded-lg transition-all ${
-                      chartType === "area" ? "bg-[#1C1A17] text-white shadow-sm" : "text-[#6E685E] hover:text-[#1C1A17]"
-                    }`}
+                    className={`px-3 py-1 text-[10px] font-bold uppercase tracking-wider rounded-lg transition-all ${chartType === "area" ? "bg-[#1C1A17] text-white shadow-sm" : "text-[#6E685E] hover:text-[#1C1A17]"
+                      }`}
                   >
                     Area
                   </button>
                   <button
                     onClick={() => setChartType("bar")}
-                    className={`px-3 py-1 text-[10px] font-bold uppercase tracking-wider rounded-lg transition-all ${
-                      chartType === "bar" ? "bg-[#1C1A17] text-white shadow-sm" : "text-[#6E685E] hover:text-[#1C1A17]"
-                    }`}
+                    className={`px-3 py-1 text-[10px] font-bold uppercase tracking-wider rounded-lg transition-all ${chartType === "bar" ? "bg-[#1C1A17] text-white shadow-sm" : "text-[#6E685E] hover:text-[#1C1A17]"
+                      }`}
                   >
                     Bar
                   </button>
                   <button
                     onClick={() => setChartType("line")}
-                    className={`px-3 py-1 text-[10px] font-bold uppercase tracking-wider rounded-lg transition-all ${
-                      chartType === "line" ? "bg-[#1C1A17] text-white shadow-sm" : "text-[#6E685E] hover:text-[#1C1A17]"
-                    }`}
+                    className={`px-3 py-1 text-[10px] font-bold uppercase tracking-wider rounded-lg transition-all ${chartType === "line" ? "bg-[#1C1A17] text-white shadow-sm" : "text-[#6E685E] hover:text-[#1C1A17]"
+                      }`}
                   >
                     Line
                   </button>
@@ -341,13 +335,13 @@ export default function DashboardPage() {
                     <AreaChart data={activeChartData} margin={{ top: 10, right: 10, left: 10, bottom: 0 }}>
                       <defs>
                         <linearGradient id="colorRevenueDash" x1="0" y1="0" x2="0" y2="1">
-                          <stop offset="0%" stopColor="#6366F1" stopOpacity={0.8}/>
-                          <stop offset="50%" stopColor="#EC4899" stopOpacity={0.5}/>
-                          <stop offset="100%" stopColor="#3B82F6" stopOpacity={0.05}/>
+                          <stop offset="0%" stopColor="#6366F1" stopOpacity={0.8} />
+                          <stop offset="50%" stopColor="#EC4899" stopOpacity={0.5} />
+                          <stop offset="100%" stopColor="#3B82F6" stopOpacity={0.05} />
                         </linearGradient>
                         <linearGradient id="colorOrdersDash" x1="0" y1="0" x2="0" y2="1">
-                          <stop offset="0%" stopColor="#10B981" stopOpacity={0.8}/>
-                          <stop offset="100%" stopColor="#10B981" stopOpacity={0.05}/>
+                          <stop offset="0%" stopColor="#10B981" stopOpacity={0.8} />
+                          <stop offset="100%" stopColor="#10B981" stopOpacity={0.05} />
                         </linearGradient>
                       </defs>
                       <CartesianGrid strokeDasharray="3 3" stroke="#E8E2D5" />
@@ -537,13 +531,12 @@ export default function DashboardPage() {
                         <td className="py-3 px-3 font-serif font-semibold text-[#1C1A17]">{order.user?.name || `User #${order.user_id}`}</td>
                         <td className="py-3 px-3 font-mono font-bold text-[#1C1A17] text-right">৳{Math.round(Number(order.final_amount)).toLocaleString()}</td>
                         <td className="py-3 px-3 text-center">
-                          <span className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[9px] font-bold uppercase tracking-wider ${
-                            order.status === "delivered" || order.status === "paid"
+                          <span className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[9px] font-bold uppercase tracking-wider ${order.status === "delivered" || order.status === "paid"
                               ? "bg-[#FAF8F5] border border-[#C5A059]/40 text-[#8C6D2B]"
                               : order.status === "cancelled"
-                              ? "bg-rose-50 border border-rose-200 text-rose-700"
-                              : "bg-amber-50 border border-amber-200 text-amber-800"
-                          }`}>
+                                ? "bg-rose-50 border border-rose-200 text-rose-700"
+                                : "bg-amber-50 border border-amber-200 text-amber-800"
+                            }`}>
                             <ShieldCheck className="w-2.5 h-2.5" />
                             {order.status}
                           </span>

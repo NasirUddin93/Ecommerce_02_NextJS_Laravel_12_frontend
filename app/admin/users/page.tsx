@@ -1,10 +1,12 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { apiUrl, adminToken } from "../../common/http";
 import AdminLayout from "../AdminLayout";
 import Pagination from "../components/Pagination";
+import TopControlBar from "../components/TopControlBar";
 import Link from "next/link";
+import { Search, Filter, ArrowUpDown } from "lucide-react";
 
 interface User {
   id: number;
@@ -21,6 +23,8 @@ export default function UsersPage() {
   const [users, setUsers] = useState<User[]>([]);
   const [loader, setLoader] = useState(false);
   const [search, setSearch] = useState("");
+  const [roleFilter, setRoleFilter] = useState<string>("all");
+  const [sortBy, setSortBy] = useState<"newest" | "oldest" | "name_asc" | "name_desc" | "email_asc">("newest");
 
   const [viewUser, setViewUser] = useState<User | null>(null);
   const [editUser, setEditUser] = useState<User | null>(null);
@@ -39,14 +43,17 @@ export default function UsersPage() {
       });
       const result = await res.json();
       setLoader(false);
-      if (result.status === 200 && Array.isArray(result.data)) {
+      if (Array.isArray(result.data)) {
         setUsers(result.data);
+      } else if (Array.isArray(result)) {
+        setUsers(result);
       } else {
-        console.error("Unexpected response:", result);
+        setUsers([]);
       }
     } catch (error) {
       setLoader(false);
       console.error("Error fetching users:", error);
+      setUsers([]);
     }
   };
 
@@ -98,43 +105,115 @@ export default function UsersPage() {
 
   useEffect(() => { fetchUsers(); }, []);
 
-  const filteredUsers = users.filter(
-    (u) =>
-      u.id.toString().includes(search) ||
-      getUserDisplayCode(u).toLowerCase().includes(search.toLowerCase()) ||
-      u.name.toLowerCase().includes(search.toLowerCase()) ||
-      u.email.toLowerCase().includes(search.toLowerCase()) ||
-      u.role.toLowerCase().includes(search.toLowerCase())
-  );
+  // Filter & Sort Logic
+  const filteredAndSortedUsers = useMemo(() => {
+    const q = search.trim().toLowerCase();
 
-  const paginatedUsers = filteredUsers.slice(
-    (currentPage - 1) * itemsPerPage,
-    currentPage * itemsPerPage
-  );
+    const filtered = users.filter((u) => {
+      const codeStr = getUserDisplayCode(u).toLowerCase();
+      const rawIdStr = u.id.toString();
+      const nameStr = u.name.toLowerCase();
+      const emailStr = u.email.toLowerCase();
+      const roleStr = u.role.toLowerCase();
+
+      const matchSearch =
+        !q ||
+        codeStr.includes(q) ||
+        rawIdStr.includes(q) ||
+        nameStr.includes(q) ||
+        emailStr.includes(q) ||
+        roleStr.includes(q);
+
+      const matchRole = roleFilter === "all" || roleStr === roleFilter.toLowerCase();
+
+      return matchSearch && matchRole;
+    });
+
+    return filtered.sort((a, b) => {
+      if (sortBy === "newest") {
+        return new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime();
+      }
+      if (sortBy === "oldest") {
+        return new Date(a.created_at || 0).getTime() - new Date(b.created_at || 0).getTime();
+      }
+      if (sortBy === "name_asc") {
+        return a.name.localeCompare(b.name);
+      }
+      if (sortBy === "name_desc") {
+        return b.name.localeCompare(a.name);
+      }
+      if (sortBy === "email_asc") {
+        return a.email.localeCompare(b.email);
+      }
+      return 0;
+    });
+  }, [users, search, roleFilter, sortBy]);
+
+  const paginatedUsers = useMemo(() => {
+    return filteredAndSortedUsers.slice(
+      (currentPage - 1) * itemsPerPage,
+      currentPage * itemsPerPage
+    );
+  }, [filteredAndSortedUsers, currentPage, itemsPerPage]);
 
   useEffect(() => {
     setCurrentPage(1);
-  }, [search]);
+  }, [search, roleFilter, sortBy]);
 
   const fmtDate = (d?: string | null) => (d ? new Date(d).toLocaleString() : "—");
 
   return (
     <AdminLayout>
-      <div className="space-y-8 font-sans antialiased text-[#1C1A17] selection:bg-[#C5A059] selection:text-[#white]">
+      <div className="space-y-8 font-sans antialiased text-[#1C1A17] selection:bg-[#C5A059] selection:text-white">
 
         <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 pb-6 border-b border-[#E8E2D5]">
           <div>
             <span className="text-[10px] font-bold uppercase tracking-[0.25em] text-[#8C6D2B] block mb-1">User Directory & Access Control</span>
             <h1 className="text-3xl font-serif text-[#1C1A17] tracking-tight">Registered Accounts</h1>
           </div>
-          <div className="flex items-center gap-3">
-            <input
-              type="text"
-              placeholder="Search code, name, email, or role..."
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              className="w-64 pl-4 pr-4 py-2.5 bg-white border border-[#E8E2D5] text-[#1C1A17] text-xs placeholder-[#9E988D] rounded-xl focus:outline-none focus:border-[#1C1A17] transition-all shadow-inner"
-            />
+          <div className="flex flex-wrap items-center gap-3">
+            {/* Search Input */}
+            <div className="relative">
+              <input
+                type="text"
+                placeholder="Search code, name, email, or role..."
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                className="w-56 md:w-64 pl-9 pr-4 py-2.5 bg-white border border-[#E8E2D5] text-[#1C1A17] text-xs placeholder-[#9E988D] rounded-xl focus:outline-none focus:border-[#1C1A17] transition-all shadow-inner"
+              />
+              <Search className="w-3.5 h-3.5 text-[#9E988D] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            </div>
+
+            {/* Role Filter */}
+            <div className="flex items-center gap-1.5 bg-white border border-[#E8E2D5] px-3 py-2 rounded-xl text-xs shadow-sm">
+              <Filter className="w-3.5 h-3.5 text-[#8C6D2B]" />
+              <select
+                value={roleFilter}
+                onChange={(e) => setRoleFilter(e.target.value)}
+                className="bg-transparent text-[#1C1A17] text-xs font-medium focus:outline-none cursor-pointer pr-1"
+              >
+                <option value="all">All Roles</option>
+                <option value="customer">Customers</option>
+                <option value="admin">Administrators</option>
+              </select>
+            </div>
+
+            {/* Sort Select */}
+            <div className="flex items-center gap-1.5 bg-white border border-[#E8E2D5] px-3 py-2 rounded-xl text-xs shadow-sm">
+              <ArrowUpDown className="w-3.5 h-3.5 text-[#8C6D2B]" />
+              <select
+                value={sortBy}
+                onChange={(e) => setSortBy(e.target.value as any)}
+                className="bg-transparent text-[#1C1A17] text-xs font-medium focus:outline-none cursor-pointer pr-1"
+              >
+                <option value="newest">Sort: Newest First</option>
+                <option value="oldest">Sort: Oldest First</option>
+                <option value="name_asc">Sort: Name (A-Z)</option>
+                <option value="name_desc">Sort: Name (Z-A)</option>
+                <option value="email_asc">Sort: Email (A-Z)</option>
+              </select>
+            </div>
+
             <Link href="/admin/users/create" className="inline-flex items-center gap-2 px-5 py-2.5 bg-[#1C1A17] hover:bg-[#C5A059] text-white text-xs font-bold uppercase tracking-[0.15em] transition-all duration-300 shadow-sm rounded-xl">
               + Add User
             </Link>
@@ -145,8 +224,15 @@ export default function UsersPage() {
           <div className="text-center py-16 bg-white/80 backdrop-blur-md rounded-2xl border border-[#E8E2D5]">
             <p className="text-xs font-bold uppercase tracking-widest text-[#8C6D2B]">Loading User Directory...</p>
           </div>
-        ) : filteredUsers.length > 0 ? (
+        ) : filteredAndSortedUsers.length > 0 ? (
           <div className="space-y-4">
+            <TopControlBar
+              itemsPerPage={itemsPerPage}
+              totalItems={filteredAndSortedUsers.length}
+              onItemsPerPageChange={setItemsPerPage}
+              onPageChange={setCurrentPage}
+              itemLabel="users"
+            />
             <div className="overflow-x-auto bg-white/90 backdrop-blur-md rounded-2xl border border-[#E8E2D5] shadow-sm">
               <table className="min-w-full text-xs text-left border-collapse">
                 <thead>
@@ -190,7 +276,7 @@ export default function UsersPage() {
 
             <Pagination
               currentPage={currentPage}
-              totalItems={filteredUsers.length}
+              totalItems={filteredAndSortedUsers.length}
               itemsPerPage={itemsPerPage}
               onPageChange={setCurrentPage}
               onItemsPerPageChange={setItemsPerPage}

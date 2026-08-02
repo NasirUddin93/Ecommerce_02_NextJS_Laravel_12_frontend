@@ -1,9 +1,22 @@
 "use client";
+export const dynamic = "force-dynamic";
 
-import { useState } from "react";
-import { useRouter } from "next/navigation";
+import { useState, useEffect, Suspense } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
-import { ArrowLeft, FolderPlus, FileText, CheckCircle2, AlertCircle, Sparkles, PlusCircle, Image as ImageIcon, Upload, X } from "lucide-react";
+import {
+  ArrowLeft,
+  FolderPlus,
+  FileText,
+  CheckCircle2,
+  AlertCircle,
+  Sparkles,
+  PlusCircle,
+  Image as ImageIcon,
+  Upload,
+  X,
+  Layers,
+} from "lucide-react";
 import { apiUrl, adminToken, safeParseJson } from "../../../common/http";
 import AdminLayout from "../../AdminLayout";
 
@@ -11,20 +24,93 @@ interface CategoryForm {
   name: string;
   description: string;
   status: number;
+  parent_id: string; // empty string = top-level
 }
 
-export default function AddCategory() {
+interface FlatCategory {
+  id: number;
+  name: string;
+  parent_id: number | null;
+  parent?: { id: number; name: string; parent_id: number | null } | null;
+  children?: FlatCategory[];
+}
+
+function AddCategoryContent() {
   const router = useRouter();
-  const [form, setForm] = useState<CategoryForm>({ name: "", description: "", status: 1 });
+  const searchParams = useSearchParams();
+
+  const [form, setForm] = useState<CategoryForm>({
+    name: "",
+    description: "",
+    status: 1,
+    parent_id: searchParams.get("parent_id") || "",
+  });
+
   const [imageFile, setImageFile] = useState<File | null>(null);
   const [imagePreview, setImagePreview] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [notification, setNotification] = useState<{ type: "success" | "error"; message: string } | null>(null);
+  const [notification, setNotification] = useState<{
+    type: "success" | "error";
+    message: string;
+  } | null>(null);
 
-  const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => {
+  // All categories (flattened) for dropdown
+  const [allCategories, setAllCategories] = useState<FlatCategory[]>([]);
+
+  // Pre-locked parent from URL param
+  const preselectedParentId = searchParams.get("parent_id");
+  const isParentLocked = Boolean(preselectedParentId);
+
+  // Fetch all categories to populate the dropdown
+  useEffect(() => {
+    const fetchCategories = async () => {
+      try {
+        const res = await fetch(`${apiUrl}/categories`, {
+          headers: {
+            Accept: "application/json",
+            Authorization: `Bearer ${adminToken()}`,
+          },
+        });
+        const data = await safeParseJson(res);
+        // The index now returns tree — flatten it for dropdown
+        const raw = data.data ?? data;
+        const tree: FlatCategory[] = Array.isArray(raw) ? raw : [];
+        const flat: FlatCategory[] = [];
+
+        const flatten = (nodes: FlatCategory[], parent: FlatCategory | null = null) => {
+          nodes.forEach((node) => {
+            flat.push({ ...node, parent: parent ? { id: parent.id, name: parent.name, parent_id: parent.parent_id } : null });
+            if (node.children && node.children.length > 0) {
+              flatten(node.children, node);
+            }
+          });
+        };
+
+        flatten(tree);
+        setAllCategories(flat);
+      } catch (err) {
+        console.error("Error fetching categories:", err);
+      }
+    };
+    fetchCategories();
+  }, []);
+
+  // Split categories into level-1 and level-2 (only) for the dropdown
+  // Level-3 categories are excluded (can't be parents = would create level 4)
+  const level1Cats = allCategories.filter((c) => !c.parent_id);
+  const level2Cats = allCategories.filter(
+    (c) => c.parent_id !== null && c.parent && !c.parent.parent_id
+  );
+
+  const preselectedParent = allCategories.find(
+    (c) => String(c.id) === preselectedParentId
+  );
+
+  const handleChange = (
+    e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>
+  ) => {
     const { name, value, type } = e.target;
     const key = name as keyof CategoryForm;
-
     setForm({ ...form, [key]: type === "number" ? Number(value) : value });
   };
 
@@ -32,7 +118,10 @@ export default function AddCategory() {
     const file = e.target.files?.[0];
     if (file) {
       if (file.size > 2 * 1024 * 1024) {
-        setNotification({ type: "error", message: "Thumbnail image size must be less than 2MB." });
+        setNotification({
+          type: "error",
+          message: "Thumbnail image size must be less than 2MB.",
+        });
         return;
       }
       setImageFile(file);
@@ -60,6 +149,9 @@ export default function AddCategory() {
       formData.append("name", form.name);
       formData.append("description", form.description);
       formData.append("status", String(form.status));
+      if (form.parent_id) {
+        formData.append("parent_id", form.parent_id);
+      }
       if (imageFile) {
         formData.append("image", imageFile);
       }
@@ -78,29 +170,39 @@ export default function AddCategory() {
       if (!res.ok) {
         setNotification({
           type: "error",
-          message: typeof responseData.message === 'string' ? responseData.message : JSON.stringify(responseData.errors || "Failed to create category")
+          message:
+            typeof responseData.message === "string"
+              ? responseData.message
+              : JSON.stringify(responseData.errors || "Failed to create category"),
         });
         return;
       }
 
       setNotification({
         type: "success",
-        message: "Category created successfully in atelier catalog!"
+        message: "Category created successfully in atelier catalog!",
       });
-      setForm({ name: "", description: "", status: 1 });
+      setForm({ name: "", description: "", status: 1, parent_id: "" });
       handleRemoveImage();
       setTimeout(() => {
-        router.push('/admin/categories');
+        router.push("/admin/categories");
       }, 1500);
     } catch (err) {
       console.error("Error:", err);
       setNotification({
         type: "error",
-        message: "Network error: Failed to connect to backend server."
+        message: "Network error: Failed to connect to backend server.",
       });
     } finally {
       setIsSubmitting(false);
     }
+  };
+
+  // Level label for the locked parent
+  const getLockedParentLabel = () => {
+    if (!preselectedParent) return "Loading...";
+    if (!preselectedParent.parent_id) return `Sub-Category of: ${preselectedParent.name}`;
+    return `Child Category of: ${preselectedParent.parent?.name} → ${preselectedParent.name}`;
   };
 
   return (
@@ -149,6 +251,61 @@ export default function AddCategory() {
         {/* Form Card */}
         <div className="bg-white/90 backdrop-blur-md rounded-2xl border border-[#E8E2D5] shadow-xl p-6 sm:p-8">
           <form onSubmit={handleSubmit} className="space-y-6">
+
+            {/* Parent Category Selector */}
+            <div>
+              <label className="block text-xs font-bold uppercase tracking-wider text-[#1C1A17] mb-2 flex items-center gap-2">
+                <Layers className="w-3.5 h-3.5 text-[#8C6D2B]" />
+                Parent Category
+                <span className="text-[#9E988D] font-normal text-[10px] normal-case ml-1">
+                  (determines hierarchy level)
+                </span>
+              </label>
+
+              {isParentLocked ? (
+                /* Locked read-only display when accessed from quick-add button */
+                <div className="w-full bg-[#FAF8F5] border border-[#C5A059]/50 rounded-xl px-4 py-3 text-sm text-[#8C6D2B] font-semibold flex items-center gap-2">
+                  <span className="text-[#C5A059]">🔒</span>
+                  {getLockedParentLabel()}
+                  <input type="hidden" name="parent_id" value={form.parent_id} />
+                </div>
+              ) : (
+                <select
+                  name="parent_id"
+                  value={form.parent_id}
+                  onChange={handleChange}
+                  className="w-full bg-[#FAF8F5] border border-[#E8E2D5] rounded-xl px-4 py-3 text-sm text-[#1C1A17] focus:outline-none focus:border-[#C5A059] focus:ring-2 focus:ring-[#C5A059]/20 transition-all font-medium"
+                >
+                  <option value="">No Parent — Top-Level Category</option>
+
+                  {level1Cats.length > 0 && (
+                    <optgroup label="Make a Sub-Category of:">
+                      {level1Cats.map((cat) => (
+                        <option key={cat.id} value={cat.id}>
+                          {cat.name}
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
+
+                  {level2Cats.length > 0 && (
+                    <optgroup label="Make a Child Category of:">
+                      {level2Cats.map((cat) => (
+                        <option key={cat.id} value={cat.id}>
+                          {cat.parent?.name} → {cat.name}
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
+                </select>
+              )}
+
+              <p className="text-[10px] text-[#9E988D] mt-1.5">
+                No parent = Level 1 (Category) · Sub-category = Level 2 · Child category = Level 3
+              </p>
+            </div>
+
+            {/* Category Name */}
             <div>
               <label className="block text-xs font-bold uppercase tracking-wider text-[#1C1A17] mb-2 flex items-center gap-2">
                 <FolderPlus className="w-3.5 h-3.5 text-[#8C6D2B]" />
@@ -164,6 +321,7 @@ export default function AddCategory() {
               />
             </div>
 
+            {/* Description */}
             <div>
               <label className="block text-xs font-bold uppercase tracking-wider text-[#1C1A17] mb-2 flex items-center gap-2">
                 <FileText className="w-3.5 h-3.5 text-[#8C6D2B]" />
@@ -184,7 +342,10 @@ export default function AddCategory() {
             <div>
               <label className="block text-xs font-bold uppercase tracking-wider text-[#1C1A17] mb-2 flex items-center gap-2">
                 <ImageIcon className="w-3.5 h-3.5 text-[#8C6D2B]" />
-                Category Thumbnail <span className="text-[#9E988D] font-normal text-[10px] lowercase">(optional)</span>
+                Category Thumbnail{" "}
+                <span className="text-[#9E988D] font-normal text-[10px] lowercase">
+                  (optional)
+                </span>
               </label>
 
               {imagePreview ? (
@@ -226,6 +387,7 @@ export default function AddCategory() {
               )}
             </div>
 
+            {/* Status */}
             <div>
               <label className="block text-xs font-bold uppercase tracking-wider text-[#1C1A17] mb-2">
                 Status
@@ -261,5 +423,13 @@ export default function AddCategory() {
         </div>
       </div>
     </AdminLayout>
+  );
+}
+
+export default function AddCategory() {
+  return (
+    <Suspense fallback={<div className="p-8 text-center text-xs">Loading form...</div>}>
+      <AddCategoryContent />
+    </Suspense>
   );
 }

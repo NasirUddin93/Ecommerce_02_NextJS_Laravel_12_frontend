@@ -17,6 +17,9 @@ import {
   Plus,
 } from "lucide-react";
 
+import Pagination from "../components/Pagination";
+import TopControlBar from "../components/TopControlBar";
+
 interface ShippingMethod {
   id: number;
   name: string;
@@ -38,6 +41,10 @@ export default function ShippingsPage() {
   const [editMethod, setEditMethod] = useState<ShippingMethod | null>(null);
   const [saving, setSaving] = useState(false);
 
+  // Pagination states
+  const [currentPage, setCurrentPage] = useState(1);
+  const [itemsPerPage, setItemsPerPage] = useState(10);
+
   const fetchShippingMethods = async () => {
     try {
       setLoader(true);
@@ -53,11 +60,12 @@ export default function ShippingsPage() {
       });
       const result = await res.json();
       setLoader(false);
-      if (result?.status === 200 && Array.isArray(result?.data)) {
+      if (Array.isArray(result?.data)) {
         setShippingMethods(result.data);
+      } else if (Array.isArray(result)) {
+        setShippingMethods(result);
       } else {
-        setError("Unexpected API response.");
-        console.error("Unexpected response:", result);
+        setShippingMethods([]);
       }
     } catch (e) {
       setLoader(false);
@@ -236,92 +244,110 @@ export default function ShippingsPage() {
             <p className="text-xs text-[#6E685E] mt-1">Try adjusting your search query.</p>
           </div>
         ) : (
-          <div className="bg-white/90 backdrop-blur-md rounded-2xl border border-[#E8E2D5] shadow-xl overflow-hidden">
-            <div className="overflow-x-auto">
-              <table className="w-full text-xs text-left border-collapse">
-                <thead>
-                  <tr className="border-b border-[#E8E2D5] text-[#8C6D2B] font-bold uppercase tracking-widest text-[10px] bg-[#FAF8F5]">
-                    <th className="p-4">ID</th>
-                    <th className="p-4">Method Name</th>
-                    <th className="p-4">Delivery Description</th>
-                    <th className="p-4">Delivery Fee</th>
-                    <th className="p-4">Complimentary Free</th>
-                    <th className="p-4 text-right">Actions</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#E8E2D5]">
-                  {filteredAndSortedMethods.map((m) => (
-                    <tr key={m.id} className="hover:bg-[#FFFDF9] transition-colors">
-                      {/* ID */}
-                      <td className="p-4 font-mono font-bold text-[#8C6D2B]">#{m.id}</td>
-
-                      {/* Name */}
-                      <td className="p-4 font-serif font-bold text-[#1C1A17] text-xs">
-                        <div className="flex items-center gap-2">
-                          <Truck className="w-3.5 h-3.5 text-[#8C6D2B]" />
-                          <span>{m.name}</span>
-                        </div>
-                      </td>
-
-                      {/* Description */}
-                      <td className="p-4 text-[#5A554C] max-w-xs truncate">{m.description || "—"}</td>
-
-                      {/* Fee */}
-                      <td className="p-4 font-mono font-bold text-[#1C1A17] text-sm">
-                        {isFree(m.is_free_shipping) || Number(m.fee) === 0 ? (
-                          <span className="text-emerald-700 font-bold">FREE</span>
-                        ) : (
-                          money(m.fee)
-                        )}
-                      </td>
-
-                      {/* Free Shipping Badge */}
-                      <td className="p-4">
-                        {isFree(m.is_free_shipping) ? (
-                          <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider bg-emerald-50 text-emerald-900 border border-emerald-200">
-                            <CheckCircle2 className="w-3 h-3 text-emerald-600" /> Free Tier
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider bg-gray-50 text-gray-700 border border-gray-200">
-                            Standard Fee
-                          </span>
-                        )}
-                      </td>
-
-                      {/* Actions */}
-                      <td className="p-4 text-right">
-                        <div className="flex items-center justify-end gap-2">
-                          <button
-                            type="button"
-                            onClick={() => setViewMethod(m)}
-                            className="p-1.5 rounded-lg border border-[#E8E2D5] hover:border-[#C5A059] hover:bg-[#FAF8F5] transition-all text-[#8C6D2B]"
-                            title="View Details"
-                          >
-                            <Eye className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setEditMethod(m)}
-                            className="p-1.5 rounded-lg border border-[#E8E2D5] hover:border-[#C5A059] hover:bg-[#FAF8F5] transition-all text-[#1C1A17]"
-                            title="Edit Shipping Method"
-                          >
-                            <Edit2 className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleDelete(m.id)}
-                            className="p-1.5 rounded-lg border border-rose-200 text-rose-700 hover:bg-rose-50 transition-all"
-                            title="Delete Method"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      </td>
+          <div className="space-y-4">
+            <TopControlBar
+              itemsPerPage={itemsPerPage}
+              totalItems={filteredAndSortedMethods.length}
+              onItemsPerPageChange={setItemsPerPage}
+              onPageChange={setCurrentPage}
+              itemLabel="shipping methods"
+            />
+            <div className="bg-white/90 backdrop-blur-md rounded-2xl border border-[#E8E2D5] shadow-xl overflow-hidden">
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs text-left border-collapse">
+                  <thead>
+                    <tr className="border-b border-[#E8E2D5] text-[#8C6D2B] font-bold uppercase tracking-widest text-[10px] bg-[#FAF8F5]">
+                      <th className="p-4">ID</th>
+                      <th className="p-4">Method Name</th>
+                      <th className="p-4">Delivery Description</th>
+                      <th className="p-4">Delivery Fee</th>
+                      <th className="p-4">Complimentary Free</th>
+                      <th className="p-4 text-right">Actions</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody className="divide-y divide-[#E8E2D5]">
+                    {filteredAndSortedMethods
+                      .slice((currentPage - 1) * itemsPerPage, currentPage * itemsPerPage)
+                      .map((m) => (
+                        <tr key={m.id} className="hover:bg-[#FFFDF9] transition-colors">
+                          {/* ID */}
+                          <td className="p-4 font-mono font-bold text-[#8C6D2B]">#{m.id}</td>
+
+                          {/* Name */}
+                          <td className="p-4 font-serif font-bold text-[#1C1A17] text-xs">
+                            <div className="flex items-center gap-2">
+                              <Truck className="w-3.5 h-3.5 text-[#8C6D2B]" />
+                              <span>{m.name}</span>
+                            </div>
+                          </td>
+
+                          {/* Description */}
+                          <td className="p-4 text-[#5A554C] max-w-xs truncate">{m.description || "—"}</td>
+
+                          {/* Fee */}
+                          <td className="p-4 font-mono font-bold text-[#1C1A17] text-sm">
+                            {isFree(m.is_free_shipping) || Number(m.fee) === 0 ? (
+                              <span className="text-emerald-700 font-bold">FREE</span>
+                            ) : (
+                              money(m.fee)
+                            )}
+                          </td>
+
+                          {/* Free Shipping Badge */}
+                          <td className="p-4">
+                            {isFree(m.is_free_shipping) ? (
+                              <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider bg-emerald-50 text-emerald-900 border border-emerald-200">
+                                <CheckCircle2 className="w-3 h-3 text-emerald-600" /> Free Tier
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider bg-gray-50 text-gray-700 border border-gray-200">
+                                Standard Fee
+                              </span>
+                            )}
+                          </td>
+
+                          {/* Actions */}
+                          <td className="p-4 text-right">
+                            <div className="flex items-center justify-end gap-2">
+                              <button
+                                type="button"
+                                onClick={() => setViewMethod(m)}
+                                className="p-1.5 rounded-lg border border-[#E8E2D5] hover:border-[#C5A059] hover:bg-[#FAF8F5] transition-all text-[#8C6D2B]"
+                                title="View Details"
+                              >
+                                <Eye className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setEditMethod(m)}
+                                className="p-1.5 rounded-lg border border-[#E8E2D5] hover:border-[#C5A059] hover:bg-[#FAF8F5] transition-all text-[#1C1A17]"
+                                title="Edit Shipping Method"
+                              >
+                                <Edit2 className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleDelete(m.id)}
+                                className="p-1.5 rounded-lg border border-rose-200 text-rose-700 hover:bg-rose-50 transition-all"
+                                title="Delete Method"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                  </tbody>
+                </table>
+              </div>
             </div>
+            <Pagination
+              currentPage={currentPage}
+              totalItems={filteredAndSortedMethods.length}
+              itemsPerPage={itemsPerPage}
+              onPageChange={setCurrentPage}
+              onItemsPerPageChange={setItemsPerPage}
+            />
           </div>
         )}
 
