@@ -1,4 +1,5 @@
 "use client";
+export const dynamic = "force-dynamic";
 
 import React, { useState, useMemo, useEffect, Suspense } from "react";
 import { Product, FilterState, PaginationInfo } from "../types/shop";
@@ -64,28 +65,19 @@ const ShopContent: React.FC = () => {
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
   const [isFilterOpen, setIsFilterOpen] = useState<boolean>(false);
 
-  const [categoriesList, setCategoriesList] = useState<string[]>([]);
-  const [apiCategoriesMap, setApiCategoriesMap] = useState<Record<string, string>>({});
+  const [categoriesTree, setCategoriesTree] = useState<any[]>([]);
 
-  // Fetch categories from API
+  // Fetch full category tree from API
   useEffect(() => {
     const fetchCategories = async () => {
       try {
-        const res = await fetch(`${apiUrl}/categories`, {
+        const res = await fetch(`${apiUrl}/categories/tree`, {
           headers: { Accept: "application/json" },
         });
         const json = await res.json();
         const rawList = Array.isArray(json) ? json : (json.data && Array.isArray(json.data) ? json.data : []);
-        if (Array.isArray(rawList) && rawList.length > 0) {
-          const activeList = rawList.filter((c: any) => Number(c.status) === 1 || c.status === undefined);
-          const catNames = activeList.map((c: any) => c.name);
-          const catMap: Record<string, string> = {};
-          activeList.forEach((c: any) => {
-            catMap[String(c.id)] = c.name;
-            catMap[c.name.toLowerCase()] = c.name;
-          });
-          setCategoriesList(catNames);
-          setApiCategoriesMap(catMap);
+        if (Array.isArray(rawList)) {
+          setCategoriesTree(rawList);
         }
       } catch (err) {
         console.error("Failed to fetch categories list:", err);
@@ -103,24 +95,81 @@ const ShopContent: React.FC = () => {
         const headers: HeadersInit = { Accept: "application/json" };
         if (token) headers.Authorization = `Bearer ${token}`;
 
-        const res = await fetch(`${apiUrl}/products`, { headers });
+        const [res, discRes] = await Promise.all([
+          fetch(`${apiUrl}/products`, { headers }),
+          fetch(`${apiUrl}/discounts`, { headers }).catch(() => null),
+        ]);
+
         const data = await res.json();
+        const discData = discRes ? await discRes.json().catch(() => ({})) : {};
         const productList = data.data || data;
+        const discountList = discData.data || discData || [];
+        const now = new Date();
 
         if (Array.isArray(productList)) {
-          const mapped: (Product & { categoryId?: number })[] = productList.map((p: ApiProduct) => {
+          const activeProducts = productList.filter((p: any) => p.status === 'active' || p.status === undefined);
+          const mapped = activeProducts.map((p: ApiProduct) => {
             const firstImage = p.images?.[0]?.image_url || "";
+            const productReviews = p.reviews || [];
+            const reviewCount = productReviews.length;
+            const avgRating = reviewCount > 0
+              ? productReviews.reduce((sum: number, r: any) => sum + (Number(r.rating) || 0), 0) / reviewCount
+              : 0;
+
+            // Match active discount
+            const matchedDiscount = Array.isArray(discountList)
+              ? discountList.find((d: any) => {
+                  const matchesTarget = (d.product_id && Number(d.product_id) === Number(p.id)) ||
+                    (d.category_id && Number(d.category_id) === Number(p.category_id || p.category?.id));
+                  if (!matchesTarget) return false;
+                  if (d.valid_from) {
+                    const validFrom = new Date(d.valid_from);
+                    if (typeof d.valid_from === 'string' && d.valid_from.length <= 10) validFrom.setHours(0, 0, 0, 0);
+                    if (!isNaN(validFrom.getTime()) && validFrom > now) return false;
+                  }
+                  if (d.valid_to) {
+                    const validTo = new Date(d.valid_to);
+                    if (typeof d.valid_to === 'string' && d.valid_to.length <= 10) validTo.setHours(23, 59, 59, 999);
+                    if (!isNaN(validTo.getTime()) && validTo < now) return false;
+                  }
+                  return true;
+                })
+              : null;
+
+            const basePrice = Number(p.base_price);
+            let finalPrice = basePrice;
+            let originalPrice: number | undefined = undefined;
+            let discountPercent: number | undefined = undefined;
+
+            if (matchedDiscount) {
+              const discountValue = Number(matchedDiscount.discount_value || 0);
+              discountPercent = matchedDiscount.discount_type === 'percentage'
+                ? discountValue
+                : Math.max(1, Math.round((discountValue / basePrice) * 100));
+
+              if (discountPercent > 0 || discountValue > 0) {
+                finalPrice = matchedDiscount.discount_type === 'percentage'
+                  ? Math.round(basePrice * (1 - discountPercent / 100))
+                  : Math.max(0, basePrice - discountValue);
+                originalPrice = basePrice;
+              }
+            }
+
             return {
               id: String(p.id),
               name: p.name,
-              price: Number(p.base_price),
+              price: finalPrice,
+              originalPrice: originalPrice,
+              discount: discountPercent,
               image: firstImage,
               category: p.category?.name || "General",
               categoryId: p.category_id || p.category?.id,
+              categoryObj: p.category,
               brand: p.brand?.name || "Unknown",
-              rating: 4.5,
-              reviewCount: 0,
+              rating: avgRating,
+              reviewCount: reviewCount,
               stock: Number(p.stock_quantity),
+              salesCount: Number((p as any).sales_count || 0),
               tags: [],
               isNew: false,
               isBestseller: false,
@@ -128,18 +177,12 @@ const ShopContent: React.FC = () => {
           });
           setAllProducts(mapped);
 
-          // Pre-select category if passed in URL query param
-          if (categoryParam) {
-            const matchedCategory = mapped.find(
-              (p) => String(p.categoryId) === String(categoryParam) || p.category.toLowerCase() === categoryParam.toLowerCase()
-            );
-            const categoryName = matchedCategory
-              ? matchedCategory.category
-              : (apiCategoriesMap[categoryParam] || apiCategoriesMap[categoryParam.toLowerCase()] || categoryParam);
-            if (categoryName) {
-              setFilters((prev) => ({ ...prev, category: [categoryName] }));
-            }
-          }
+          // Update price filter upper bound if products exceed initial range
+          const maxProdPrice = mapped.length > 0 ? Math.max(...mapped.map((p) => p.price)) : 100000;
+          setFilters((prev) => ({
+            ...prev,
+            priceRange: [prev.priceRange[0], Math.max(prev.priceRange[1], maxProdPrice)],
+          }));
         }
       } catch (err) {
         console.error("Failed to fetch products:", err);
@@ -148,26 +191,53 @@ const ShopContent: React.FC = () => {
       }
     };
     fetchProducts();
-  }, [categoryParam, apiCategoriesMap]);
+  }, []);
 
   // Derive filter options from fetched categories & products
   const dynamicFilterOptions = useMemo(() => {
     const productCategories = allProducts.map((p) => p.category);
-    // Combine fetched API categories and product categories, deduplicating
-    const combinedCategories = Array.from(new Set([...categoriesList, ...productCategories])).filter(Boolean);
     const brands = [...new Set(allProducts.map((p) => p.brand))];
     const maxPrice = allProducts.length > 0 ? Math.max(...allProducts.map((p) => p.price)) : 100000;
     return {
-      categories: combinedCategories,
+      categories: Array.from(new Set(productCategories)),
       brands: brands,
       priceRange: { min: 0, max: maxPrice },
       ratings: [1, 2, 3, 4, 5],
     };
-  }, [allProducts, categoriesList]);
+  }, [allProducts]);
+
+  // Helper function to collect target category name and all its descendant category names
+  const getSelectedCategoryNames = useMemo(() => {
+    if (filters.category.length === 0) return new Set<string>();
+
+    const names = new Set<string>(filters.category);
+
+    const collectDescendants = (nodes: any[]) => {
+      nodes.forEach((node) => {
+        if (names.has(node.name)) {
+          // Add all descendants of this node
+          const addAll = (n: any) => {
+            names.add(n.name);
+            if (n.children && n.children.length > 0) {
+              n.children.forEach(addAll);
+            }
+          };
+          if (node.children && node.children.length > 0) {
+            node.children.forEach(addAll);
+          }
+        } else if (node.children && node.children.length > 0) {
+          collectDescendants(node.children);
+        }
+      });
+    };
+
+    collectDescendants(categoriesTree);
+    return names;
+  }, [filters.category, categoriesTree]);
 
   // Filter and sort products
   const filteredAndSortedProducts = useMemo(() => {
-    const filtered = allProducts.filter((product) => {
+    const filtered = allProducts.filter((product: any) => {
       if (
         filters.searchQuery &&
         !product.name.toLowerCase().includes(filters.searchQuery.toLowerCase()) &&
@@ -176,7 +246,7 @@ const ShopContent: React.FC = () => {
         return false;
       }
 
-      if (filters.category.length > 0 && !filters.category.includes(product.category)) {
+      if (filters.category.length > 0 && !getSelectedCategoryNames.has(product.category)) {
         return false;
       }
 

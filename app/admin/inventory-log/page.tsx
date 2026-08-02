@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { apiUrl, adminToken } from "../../common/http";
 import AdminLayout from "../AdminLayout";
 import Pagination from "../components/Pagination";
+import TopControlBar from "../components/TopControlBar";
 import Link from "next/link";
 
 export interface InventoryLog {
@@ -40,14 +41,17 @@ export default function InventoryLogPage() {
       });
       const result = await res.json();
       setLoader(false);
-      if (result.status === 200 && Array.isArray(result.data)) {
+      if (Array.isArray(result.data)) {
         setInventoryLogs(result.data);
+      } else if (Array.isArray(result)) {
+        setInventoryLogs(result);
       } else {
-        console.error("Unexpected response:", result);
+        setInventoryLogs([]);
       }
     } catch (error) {
       setLoader(false);
       console.error("Error fetching inventory logs:", error);
+      setInventoryLogs([]);
     }
   };
 
@@ -141,6 +145,13 @@ export default function InventoryLogPage() {
           </div>
         ) : filtered.length > 0 ? (
           <div className="space-y-4">
+            <TopControlBar
+              itemsPerPage={itemsPerPage}
+              totalItems={filtered.length}
+              onItemsPerPageChange={setItemsPerPage}
+              onPageChange={setCurrentPage}
+              itemLabel="inventory logs"
+            />
             <div className="overflow-x-auto bg-white/90 backdrop-blur-md rounded-2xl border border-[#E8E2D5] shadow-sm">
               <table className="min-w-full text-xs text-left border-collapse">
                 <thead>

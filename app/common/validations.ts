@@ -54,6 +54,30 @@ export const CouponSchema = z
       });
     }
 
+    // Fixed discount validation: Minimum purchase must be strictly greater than fixed discount value
+    if (data.discount_type === "fixed" && data.min_purchase_amount > 0 && data.discount_value >= data.min_purchase_amount) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["min_purchase_amount"],
+        message: "Minimum purchase amount must be greater than the fixed discount value.",
+      });
+    }
+
+    // Max discount cap validation: Max discount cannot exceed min purchase amount
+    if (
+      data.max_discount_amount !== "" &&
+      data.max_discount_amount !== null &&
+      data.max_discount_amount !== undefined &&
+      data.min_purchase_amount > 0 &&
+      Number(data.max_discount_amount) > Number(data.min_purchase_amount)
+    ) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["max_discount_amount"],
+        message: "Maximum discount cannot be larger than the minimum purchase amount.",
+      });
+    }
+
     // Date order check
     if (data.valid_from && data.valid_to && data.valid_to < data.valid_from) {
       ctx.addIssue({

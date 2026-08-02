@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Sparkles, Clock, ArrowRight, ShoppingCart, Eye } from "lucide-react";
 import { useCart } from "../contexts/CartContext";
-import { apiUrl } from "../common/http";
+import { apiUrl, getProductImageUrl } from "../common/http";
 
 interface ProductItem {
   id: string;
@@ -30,13 +30,14 @@ export default function NewArrivalsSection() {
         const json = await res.json();
         const list = json.data || json;
         if (Array.isArray(list)) {
-          const mapped = list.slice(0, 3).map((p: any) => ({
+          const activeList = list.filter((p: any) => p.status === 'active' || p.status === undefined);
+          const mapped = activeList.slice(0, 3).map((p: any) => ({
             id: String(p.id),
             name: p.name,
             brand: p.brand?.name || "Lumina",
             category: p.category?.name || "General",
             price: Number(p.base_price),
-            image: p.images?.[0]?.image_url || "",
+            image: getProductImageUrl(p),
             description: p.description || "",
             stock: Number(p.stock_quantity),
           }));

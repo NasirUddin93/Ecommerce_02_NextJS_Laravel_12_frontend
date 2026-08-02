@@ -23,6 +23,7 @@ import {
 } from "lucide-react";
 import AdminLayout from "../AdminLayout";
 import Pagination from "../components/Pagination";
+import TopControlBar from "../components/TopControlBar";
 import { apiUrl, adminToken, safeParseJson, localBaseUrl } from "../../common/http";
 
 interface Product {
@@ -402,7 +403,15 @@ export default function DiscountsMainPage() {
             <p className="text-xs text-[#6E685E] mt-1">Try adjusting your search criteria or category filter.</p>
           </div>
         ) : (
-          <div className="bg-white/90 backdrop-blur-md rounded-2xl border border-[#E8E2D5] shadow-xl overflow-hidden">
+          <div className="space-y-4">
+            <TopControlBar
+              itemsPerPage={itemsPerPage}
+              totalItems={filteredProducts.length}
+              onItemsPerPageChange={setItemsPerPage}
+              onPageChange={setCurrentPage}
+              itemLabel="discount products"
+            />
+            <div className="bg-white/90 backdrop-blur-md rounded-2xl border border-[#E8E2D5] shadow-xl overflow-hidden">
             <div className="overflow-x-auto">
               <table className="w-full text-xs text-left border-collapse">
                 <thead>
@@ -489,29 +498,43 @@ export default function DiscountsMainPage() {
                           )}
                         </td>
 
-                        {/* Action Button */}
+                        {/* Action Buttons */}
                         <td className="p-4 text-right">
-                          <button
-                            type="button"
-                            onClick={() => handleOpenModal(product)}
-                            className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold uppercase tracking-wider rounded-xl transition-colors shadow-sm ${
-                              activeDiscount
-                                ? "bg-[#FAF8F5] hover:bg-[#F2ECE1] border border-[#E8E2D5] text-[#8C6D2B]"
-                                : "bg-[#1C1A17] hover:bg-[#C5A059] text-white"
-                            }`}
-                          >
-                            {activeDiscount ? (
-                              <>
-                                <Sparkles className="w-3.5 h-3.5 text-[#C5A059]" />
-                                <span>Edit Discount</span>
-                              </>
-                            ) : (
-                              <>
-                                <PlusCircle className="w-3.5 h-3.5 text-[#D4AF37]" />
-                                <span>Add Discount</span>
-                              </>
+                          <div className="flex items-center justify-end gap-2">
+                            <button
+                              type="button"
+                              onClick={() => handleOpenModal(product)}
+                              className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold uppercase tracking-wider rounded-xl transition-colors shadow-sm ${
+                                activeDiscount
+                                  ? "bg-[#FAF8F5] hover:bg-[#F2ECE1] border border-[#E8E2D5] text-[#8C6D2B]"
+                                  : "bg-[#1C1A17] hover:bg-[#C5A059] text-white"
+                              }`}
+                            >
+                              {activeDiscount ? (
+                                <>
+                                  <Sparkles className="w-3.5 h-3.5 text-[#C5A059]" />
+                                  <span>Edit Discount</span>
+                                </>
+                              ) : (
+                                <>
+                                  <PlusCircle className="w-3.5 h-3.5 text-[#D4AF37]" />
+                                  <span>Add Discount</span>
+                                </>
+                              )}
+                            </button>
+
+                            {activeDiscount && (
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteDiscount(activeDiscount.id)}
+                                className="inline-flex items-center gap-1 px-3 py-2 text-xs font-bold uppercase tracking-wider rounded-xl border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100 hover:border-rose-300 transition-colors shadow-sm"
+                                title="Remove Active Discount"
+                              >
+                                <Trash2 className="w-3.5 h-3.5 text-rose-600" />
+                                <span>Remove</span>
+                              </button>
                             )}
-                          </button>
+                          </div>
                         </td>
                       </tr>
                     );
@@ -527,6 +550,7 @@ export default function DiscountsMainPage() {
               onPageChange={setCurrentPage}
               onItemsPerPageChange={setItemsPerPage}
             />
+          </div>
           </div>
         )}
 

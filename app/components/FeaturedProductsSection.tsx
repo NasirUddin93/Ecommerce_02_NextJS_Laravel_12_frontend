@@ -26,50 +26,8 @@ interface Product {
 export default function FeaturedProductsSection() {
   const { addToCart } = useCart();
   const router = useRouter();
-  const [products, setProducts] = useState<Product[]>([
-    {
-      id: 3,
-      category_id: 1,
-      brand_id: 1,
-      name: "Chrono Royal Tourbillon",
-      sku: "SKU-001",
-      description: "Hand-assembled timepiece featuring a 18k rose gold skeleton casing.",
-      base_price: 24500,
-      stock_quantity: 5,
-      weight: 1,
-      is_seasonal: true,
-      seasonal_start_date: new Date(),
-      seasonal_end_date: new Date(),
-    },
-    {
-      id: 4,
-      category_id: 1,
-      brand_id: 2,
-      name: "Monogram Silk Trench Coat",
-      sku: "SKU-002",
-      description: "Woven from 100% Mulberry silk with custom gold filigree buttons.",
-      base_price: 18900,
-      stock_quantity: 8,
-      weight: 1,
-      is_seasonal: false,
-      seasonal_start_date: new Date(),
-      seasonal_end_date: new Date(),
-    },
-    {
-      id: 5,
-      category_id: 2,
-      brand_id: 3,
-      name: "Haute Leather Weekender",
-      sku: "SKU-003",
-      description: "Full-grain Tuscan calfskin travel holdall with brass accents.",
-      base_price: 32000,
-      stock_quantity: 3,
-      weight: 1,
-      is_seasonal: true,
-      seasonal_start_date: new Date(),
-      seasonal_end_date: new Date(),
-    },
-  ]);
+  const [products, setProducts] = useState<Product[]>([]);
+  const [loading, setLoading] = useState(true);
 
   const getImageUrl = (imageUrl: string) => {
     if (!imageUrl) return "";
@@ -85,13 +43,16 @@ export default function FeaturedProductsSection() {
       });
       if (!res.ok) throw new Error(`HTTP error! status: ${res.status}`);
       const data = await res.json();
-      const productList = data.data || data;
-      if (Array.isArray(productList) && productList.length > 0) {
-        // Show only the latest 6 products as featured
-        setProducts(productList.slice(0, 6));
+      const productList = data.data ?? data;
+      if (Array.isArray(productList)) {
+        const activeList = productList.filter((p: any) => p.status === 'active' || p.status === undefined);
+        // Show only the latest 6 active products as featured
+        setProducts(activeList.slice(0, 6));
       }
     } catch (err) {
-      console.warn("Could not connect to live backend API, using curated catalog:", err);
+      console.warn("Could not connect to live backend API:", err);
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -163,86 +124,129 @@ export default function FeaturedProductsSection() {
         </div>
 
         {/* Product Cards Grid */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-8">
-          {products.map((product) => (
-            <div
-              key={product.id}
-              onClick={() => router.push(`/products/${product.id}`)}
-              className="floating-card group relative bg-white/90 backdrop-blur-md rounded-2xl overflow-hidden border border-[#E8E2D5] hover:border-[#C5A059] transition-all duration-500 hover:shadow-2xl flex flex-col justify-between cursor-pointer"
+        {loading ? (
+          /* Loading skeletons */
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-8">
+            {[1, 2, 3].map((i) => (
+              <div key={i} className="rounded-2xl overflow-hidden border border-[#E8E2D5] bg-white/60 animate-pulse">
+                <div className="aspect-[4/5] bg-[#EFECE6]" />
+                <div className="p-6 space-y-3">
+                  <div className="h-4 bg-[#E8E2D5] rounded w-3/4" />
+                  <div className="h-3 bg-[#E8E2D5] rounded w-full" />
+                  <div className="h-3 bg-[#E8E2D5] rounded w-2/3" />
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : products.length === 0 ? (
+          /* Empty state — no products in DB */
+          <div className="text-center py-16 px-6 bg-white/60 backdrop-blur-md rounded-2xl border border-[#E8E2D5]">
+            <Crown className="w-10 h-10 text-[#C5A059] mx-auto mb-4 opacity-60" />
+            <p className="text-[#8C6D2B] text-sm font-serif font-semibold mb-1">
+              The atelier catalog is being curated
+            </p>
+            <p className="text-[#9E988D] text-xs font-light">
+              New masterpieces will appear here once products are added.
+            </p>
+            <Link
+              href="/admin/products/create"
+              className="inline-flex items-center gap-2 mt-6 px-6 py-2.5 bg-[#1C1A17] hover:bg-[#C5A059] text-white text-xs font-bold uppercase tracking-[0.15em] rounded-xl transition-all duration-300"
             >
-              {/* Image Frame */}
-              <div className="aspect-[4/5] relative overflow-hidden bg-[#EFECE6]">
-                {getProductImageUrl(product) ? (
-                  <img
-                    src={getProductImageUrl(product)}
-                    alt={product.name}
-                    className="w-full h-full object-cover object-center group-hover:scale-108 transition-transform duration-700 ease-out"
-                  />
-                ) : (
-                  <div className="w-full h-full bg-gradient-to-br from-[#FAF8F5] to-[#EFECE6] flex items-center justify-center p-4 text-center">
-                    <span className="text-[#9E988D] text-xs font-semibold uppercase tracking-widest">
+              + Add First Product
+            </Link>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-8">
+            {products.map((product) => (
+              <div
+                key={product.id}
+                onClick={() => router.push(`/products/${product.id}`)}
+                className="floating-card group relative bg-white/90 backdrop-blur-md rounded-2xl overflow-hidden border border-[#E8E2D5] hover:border-[#C5A059] transition-all duration-500 hover:shadow-2xl flex flex-col justify-between cursor-pointer"
+              >
+                {/* Image Frame */}
+                <div className="aspect-[4/5] relative overflow-hidden bg-[#EFECE6]">
+                  {getProductImageUrl(product) ? (
+                    <img
+                      src={getProductImageUrl(product)}
+                      alt={product.name}
+                      className="w-full h-full object-cover object-center group-hover:scale-108 transition-transform duration-700 ease-out"
+                    />
+                  ) : (
+                    <div className="w-full h-full bg-gradient-to-br from-[#FAF8F5] to-[#EFECE6] flex items-center justify-center p-4 text-center">
+                      <span className="text-[#9E988D] text-xs font-semibold uppercase tracking-widest">
+                        {product.name}
+                      </span>
+                    </div>
+                  )}
+
+                  {/* Subtle Vignette Fog */}
+                  <div className="absolute inset-0 bg-gradient-to-t from-[#1C1A17]/40 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-500" />
+
+                  {/* Seasonal Badge */}
+                  {product.is_seasonal && (
+                    <span className="absolute top-4 right-4 bg-white/90 backdrop-blur-md text-[#8C6D2B] border border-[#C5A059]/40 text-[10px] font-bold uppercase tracking-widest px-3 py-1 rounded-full shadow-sm z-10">
+                      Seasonal Curation
+                    </span>
+                  )}
+                </div>
+
+                {/* Product Content Details */}
+                <div className="p-6 flex-1 flex flex-col justify-between">
+                  <div>
+                    <h3 className="font-serif text-lg font-semibold text-[#1C1A17] group-hover:text-[#8C6D2B] transition-colors mb-2 line-clamp-1">
                       {product.name}
-                    </span>
-                  </div>
-                )}
-
-                {/* Subtle Vignette Fog */}
-                <div className="absolute inset-0 bg-gradient-to-t from-[#1C1A17]/40 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-500" />
-
-                {/* Seasonal Badge */}
-                {product.is_seasonal && (
-                  <span className="absolute top-4 right-4 bg-white/90 backdrop-blur-md text-[#8C6D2B] border border-[#C5A059]/40 text-[10px] font-bold uppercase tracking-widest px-3 py-1 rounded-full shadow-sm z-10">
-                    Seasonal Curation
-                  </span>
-                )}
-              </div>
-
-              {/* Product Content Details */}
-              <div className="p-6 flex-1 flex flex-col justify-between">
-                <div>
-                  <h3 className="font-serif text-lg font-semibold text-[#1C1A17] group-hover:text-[#8C6D2B] transition-colors mb-2 line-clamp-1">
-                    {product.name}
-                  </h3>
-                  <p className="text-[#6E685E] text-xs font-light mb-4 line-clamp-2 leading-relaxed">
-                    {product.description}
-                  </p>
-                </div>
-
-                <div className="pt-4 border-t border-[#E8E2D5]">
-                  <div className="flex items-center mb-4">
-                    <div className="flex items-center gap-0.5">
-                      {renderStars(4.5)}
-                    </div>
-                    <span className="ml-2 text-xs font-mono font-medium text-[#8C6D2B]">
-                      (4.5)
-                    </span>
+                    </h3>
+                    <p className="text-[#6E685E] text-xs font-light mb-4 line-clamp-2 leading-relaxed">
+                      {product.description}
+                    </p>
                   </div>
 
-                  <div className="flex items-center justify-between gap-2">
-                    <div>
-                      <span className="text-[10px] text-[#7A7468] uppercase font-bold tracking-widest block -mb-0.5">
-                        Price
-                      </span>
-                      <span className="text-xl font-serif font-bold text-[#1C1A17]">
-                        ৳{Math.round(Number(product.base_price))}
-                      </span>
+                  <div className="pt-4 border-t border-[#E8E2D5]">
+                    <div className="flex items-center mb-4">
+                      {(() => {
+                        const reviews = (product as any).reviews || [];
+                        const count = reviews.length;
+                        const avg = count > 0 ? reviews.reduce((sum: number, r: any) => sum + (Number(r.rating) || 0), 0) / count : 0;
+                        return (
+                          <>
+                            <div className="flex items-center gap-0.5">
+                              {renderStars(avg)}
+                            </div>
+                            <span className="ml-2 text-xs font-mono font-medium text-[#8C6D2B]">
+                              ({count > 0 ? avg.toFixed(1) : 'No reviews'})
+                            </span>
+                          </>
+                        );
+                      })()}
                     </div>
 
-                    <button
-                      onClick={(e) => { e.stopPropagation(); handleAddToCart(product); }}
-                      className="bg-[#1C1A17] hover:bg-[#C5A059] text-white px-4 py-2.5 rounded-xl text-[11px] font-bold uppercase tracking-[0.15em] transition-all duration-300 shadow-sm flex items-center gap-2"
-                    >
-                      <ShoppingBag className="w-3.5 h-3.5 text-[#D4AF37]" />
-                      <span>Acquire</span>
-                    </button>
+                    <div className="flex items-center justify-between gap-2">
+                      <div>
+                        <span className="text-[10px] text-[#7A7468] uppercase font-bold tracking-widest block -mb-0.5">
+                          Price
+                        </span>
+                        <span className="text-xl font-serif font-bold text-[#1C1A17]">
+                          ৳{Math.round(Number(product.base_price))}
+                        </span>
+                      </div>
+
+                      <button
+                        onClick={(e) => { e.stopPropagation(); handleAddToCart(product); }}
+                        className="bg-[#1C1A17] hover:bg-[#C5A059] text-white px-4 py-2.5 rounded-xl text-[11px] font-bold uppercase tracking-[0.15em] transition-all duration-300 shadow-sm flex items-center gap-2"
+                      >
+                        <ShoppingBag className="w-3.5 h-3.5 text-[#D4AF37]" />
+                        <span>Acquire</span>
+                      </button>
+                    </div>
                   </div>
                 </div>
               </div>
-            </div>
-          ))}
-        </div>
+            ))}
+          </div>
+        )}
 
-        {/* View All Button */}
+        {/* View All Button — only shown when products exist */}
+        {!loading && products.length > 0 && (
         <div className="text-center mt-16">
           <Link
             href="/shop"
@@ -252,6 +256,7 @@ export default function FeaturedProductsSection() {
             <ArrowRight className="w-4 h-4 text-[#D4AF37] group-hover:text-white group-hover:translate-x-1 transition-all" />
           </Link>
         </div>
+        )}
 
       </div>
     </section>

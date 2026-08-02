@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { apiUrl, adminToken } from "../../common/http";
 import AdminLayout from "../AdminLayout";
 import Pagination from "../components/Pagination";
+import TopControlBar from "../components/TopControlBar";
 import Link from "next/link";
 
 type NotificationType = "order" | "payment" | "shipping" | "system" | "other" | string;
@@ -88,11 +89,12 @@ export default function NotificationsPage() {
       const result: ApiListResponse<Notification> = await res.json();
       setLoader(false);
 
-      if (result?.status === 200 && Array.isArray(result?.data)) {
+      if (Array.isArray(result?.data)) {
         setNotifications(result.data);
+      } else if (Array.isArray(result)) {
+        setNotifications(result);
       } else {
-        setError("Unexpected API response.");
-        console.error("Unexpected response:", result);
+        setNotifications([]);
       }
     } catch (e) {
       setLoader(false);
@@ -212,6 +214,13 @@ export default function NotificationsPage() {
 
         {!loader && !error && filtered.length > 0 && (
           <div className="space-y-4">
+            <TopControlBar
+              itemsPerPage={itemsPerPage}
+              totalItems={filtered.length}
+              onItemsPerPageChange={setItemsPerPage}
+              onPageChange={setCurrentPage}
+              itemLabel="notifications"
+            />
             <div className="overflow-x-auto bg-white/90 backdrop-blur-md rounded-2xl border border-[#E8E2D5] shadow-sm">
               <table className="min-w-full text-xs text-left border-collapse">
                 <thead>

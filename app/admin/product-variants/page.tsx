@@ -1,9 +1,10 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { apiUrl, adminToken } from "../../common/http";
+import { apiUrl, adminToken, localBaseUrl } from "../../common/http";
 import AdminLayout from "../AdminLayout";
 import Pagination from "../components/Pagination";
+import TopControlBar from "../components/TopControlBar";
 import Link from "next/link";
 
 interface ProductVariant {
@@ -11,11 +12,18 @@ interface ProductVariant {
   product_id: number;
   size_id: number;
   color: string;
+  image?: string;
   additional_price: number | string;
   stock_quantity: number;
 }
 
 export default function ProductVariants() {
+  const getImageUrl = (imageUrl?: string) => {
+    if (!imageUrl) return "";
+    if (imageUrl.startsWith("http")) return imageUrl;
+    if (imageUrl.startsWith("/storage/")) return `${localBaseUrl}${imageUrl}`;
+    return `${localBaseUrl}${imageUrl.startsWith("/") ? "" : "/"}${imageUrl}`;
+  };
   const [productVariants, setProductVariants] = useState<ProductVariant[]>([]);
   const [loader, setLoader] = useState(false);
   const [search, setSearch] = useState("");
@@ -37,14 +45,19 @@ export default function ProductVariants() {
       });
       const result = await res.json();
       setLoader(false);
-      if (result.status === 200 && Array.isArray(result.data)) {
+      // Accept both { status:200, data:[] } and plain array responses
+      if (Array.isArray(result.data)) {
         setProductVariants(result.data);
+      } else if (Array.isArray(result)) {
+        setProductVariants(result);
       } else {
-        console.error("Unexpected response:", result);
+        // Empty table or no data — silently show empty state
+        setProductVariants([]);
       }
     } catch (error) {
       setLoader(false);
       console.error("Error fetching product variants:", error);
+      setProductVariants([]);
     }
   };
 
@@ -140,14 +153,21 @@ export default function ProductVariants() {
           </div>
         ) : filtered.length > 0 ? (
           <div className="space-y-4">
+            <TopControlBar
+              itemsPerPage={itemsPerPage}
+              totalItems={filtered.length}
+              onItemsPerPageChange={setItemsPerPage}
+              onPageChange={setCurrentPage}
+              itemLabel="variants"
+            />
             <div className="overflow-x-auto bg-white/90 backdrop-blur-md rounded-2xl border border-[#E8E2D5] shadow-sm">
               <table className="min-w-full text-xs text-left border-collapse">
                 <thead>
                   <tr className="border-b border-[#E8E2D5] text-[#8C6D2B] font-bold uppercase tracking-widest text-[10px] bg-[#FAF8F5]">
                     <th className="px-6 py-4">ID</th>
+                    <th className="px-6 py-4">Thumbnail</th>
                     <th className="px-6 py-4">Product</th>
-                    <th className="px-6 py-4">Size</th>
-                    <th className="px-6 py-4">Color</th>
+                    <th className="px-6 py-4">Variant / Description</th>
                     <th className="px-6 py-4">Additional Price</th>
                     <th className="px-6 py-4">Stock</th>
                     <th className="px-6 py-4 text-center">Actions</th>
@@ -157,14 +177,21 @@ export default function ProductVariants() {
                   {paginatedVariants.map((v) => (
                     <tr key={v.id} className="hover:bg-[#FFFDF9] transition-colors">
                       <td className="px-6 py-4 font-mono font-bold text-[#8C6D2B]">#{v.id}</td>
-                      <td className="px-6 py-4 font-mono font-bold text-[#1C1A17]">#{v.product_id}</td>
-                      <td className="px-6 py-4 font-mono text-[#5A554C]">#{v.size_id}</td>
                       <td className="px-6 py-4">
-                        <div className="flex items-center gap-2">
-                          <div className="w-4 h-4 rounded-full border border-[#E8E2D5]" style={{ backgroundColor: v.color }} />
-                          <span className="font-mono text-[#1C1A17]">{v.color}</span>
-                        </div>
+                        {v.image ? (
+                          <img
+                            src={getImageUrl(v.image)}
+                            alt={v.color || "Variant"}
+                            className="w-10 h-10 object-cover rounded-lg border border-[#E8E2D5]"
+                          />
+                        ) : (
+                          <div className="w-10 h-10 rounded-lg bg-gray-100 border border-[#E8E2D5] flex items-center justify-center text-[10px] font-bold text-gray-400">
+                            N/A
+                          </div>
+                        )}
                       </td>
+                      <td className="px-6 py-4 font-mono font-bold text-[#1C1A17]">#{v.product_id}</td>
+                      <td className="px-6 py-4 font-medium text-[#1C1A17]">{v.color || "—"}</td>
                       <td className="px-6 py-4 font-mono font-bold text-[#1C1A17]">+৳{Number(v.additional_price).toFixed(2)}</td>
                       <td className="px-6 py-4 font-bold text-[#1C1A17]">{v.stock_quantity}</td>
                       <td className="px-6 py-4 text-center">
@@ -205,12 +232,20 @@ export default function ProductVariants() {
                 </div>
                 <button onClick={() => setViewVariant(null)} className="text-gray-400 hover:text-[#1C1A17] text-lg font-bold">✕</button>
               </div>
+              {viewVariant.image && (
+                <div className="flex justify-center pb-3 border-b border-[#E8E2D5]">
+                  <img
+                    src={getImageUrl(viewVariant.image)}
+                    alt={viewVariant.color}
+                    className="w-24 h-24 object-cover rounded-xl border border-[#E8E2D5] shadow-sm"
+                  />
+                </div>
+              )}
               <div className="text-xs divide-y divide-[#E8E2D5]">
                 {[
                   ["ID", `#${viewVariant.id}`],
                   ["Product", `#${viewVariant.product_id}`],
-                  ["Size", `#${viewVariant.size_id}`],
-                  ["Color", viewVariant.color],
+                  ["Color / Description", viewVariant.color],
                   ["Additional Price", `+৳${Number(viewVariant.additional_price).toFixed(2)}`],
                   ["Stock Quantity", String(viewVariant.stock_quantity)],
                 ].map(([label, value]) => (

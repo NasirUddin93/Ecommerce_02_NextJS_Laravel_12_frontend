@@ -1,6 +1,13 @@
-import React from 'react';
+import React, { useState, useEffect } from 'react';
 import { FilterState, FilterOptions } from '../types/best-sellers';
-import { Star, X, Filter, Award } from 'lucide-react';
+import { Star, X, Filter, Award, ChevronDown, ChevronRight } from 'lucide-react';
+import { apiUrl } from '../common/http';
+
+interface CategoryNode {
+  id: number | string;
+  name: string;
+  children?: CategoryNode[];
+}
 
 interface BestSellersFilterProps {
   filters: FilterState;
@@ -19,6 +26,33 @@ const BestSellersFilter: React.FC<BestSellersFilterProps> = ({
   isOpen,
   onClose
 }) => {
+  const [categoryTree, setCategoryTree] = useState<CategoryNode[]>([]);
+  const [expandedCategories, setExpandedCategories] = useState<Record<string, boolean>>({});
+
+  useEffect(() => {
+    const fetchTree = async () => {
+      try {
+        const res = await fetch(`${apiUrl}/categories/tree`);
+        const json = await res.json();
+        const data = json.data || json;
+        if (Array.isArray(data) && data.length > 0) {
+          setCategoryTree(data);
+          setExpandedCategories({});
+        }
+      } catch (err) {
+        console.error("Failed to load category tree:", err);
+      }
+    };
+    fetchTree();
+  }, []);
+
+  const toggleExpand = (catId: string | number, e: React.MouseEvent) => {
+    e.stopPropagation();
+    setExpandedCategories((prev) => ({
+      ...prev,
+      [String(catId)]: !prev[String(catId)],
+    }));
+  };
   const handleCategoryChange = (category: string) => {
     const newCategories = filters.categories.includes(category)
       ? filters.categories.filter(c => c !== category)
@@ -72,6 +106,54 @@ const BestSellersFilter: React.FC<BestSellersFilterProps> = ({
         }`}
       />
     ));
+  };
+
+  const renderCategoryTreeNode = (node: CategoryNode, depth = 0) => {
+    const hasChildren = node.children && node.children.length > 0;
+    const isExpanded = !!expandedCategories[String(node.id)];
+    const isChecked = filters.categories.includes(node.name);
+
+    return (
+      <div key={node.id} className="space-y-1">
+        <div
+          className={`flex items-center justify-between py-1 px-1 rounded hover:bg-gray-50 transition-colors text-xs text-gray-700 cursor-pointer ${
+            isChecked ? 'font-bold text-yellow-600 bg-yellow-50/50' : ''
+          }`}
+          style={{ paddingLeft: `${depth * 12 + 4}px` }}
+          onClick={() => handleCategoryChange(node.name)}
+        >
+          <div className="flex items-center gap-2 overflow-hidden pr-1">
+            <input
+              type="checkbox"
+              checked={isChecked}
+              onChange={() => {}}
+              className="rounded border-gray-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
+            />
+            <span className="truncate">{node.name}</span>
+          </div>
+
+          {hasChildren && (
+            <button
+              type="button"
+              onClick={(e) => toggleExpand(node.id, e)}
+              className="p-0.5 text-gray-400 hover:text-gray-600 flex-shrink-0"
+            >
+              {isExpanded ? (
+                <ChevronDown className="w-3.5 h-3.5" />
+              ) : (
+                <ChevronRight className="w-3.5 h-3.5" />
+              )}
+            </button>
+          )}
+        </div>
+
+        {hasChildren && isExpanded && (
+          <div className="space-y-1 border-l border-gray-100 ml-3">
+            {node.children!.map((child) => renderCategoryTreeNode(child, depth + 1))}
+          </div>
+        )}
+      </div>
+    );
   };
 
   const hasActiveFilters = 
@@ -193,19 +275,25 @@ const BestSellersFilter: React.FC<BestSellersFilterProps> = ({
           {/* Categories */}
           <div className="mb-6">
             <h3 className="font-medium mb-3">Categories</h3>
-            <div className="space-y-2">
-              {(filterOptions.categories || []).map((category: string) => (
-                <label key={category} className="flex items-center gap-2 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={filters.categories.includes(category)}
-                    onChange={() => handleCategoryChange(category)}
-                    className="rounded border-gray-300 text-blue-600 focus:ring-blue-500"
-                  />
-                  <span className="text-sm">{category}</span>
-                </label>
-              ))}
-            </div>
+            {categoryTree.length > 0 ? (
+              <div className="space-y-1 max-h-60 overflow-y-auto pr-1">
+                {categoryTree.map((node) => renderCategoryTreeNode(node))}
+              </div>
+            ) : (
+              <div className="space-y-2">
+                {(filterOptions.categories || []).map((category: string) => (
+                  <label key={category} className="flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={filters.categories.includes(category)}
+                      onChange={() => handleCategoryChange(category)}
+                      className="rounded border-gray-300 text-blue-600 focus:ring-blue-500"
+                    />
+                    <span className="text-sm">{category}</span>
+                  </label>
+                ))}
+              </div>
+            )}
           </div>
 
           {/* Brands */}

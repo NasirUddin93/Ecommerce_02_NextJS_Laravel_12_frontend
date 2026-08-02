@@ -150,25 +150,6 @@ export default function MyAccountPage() {
         }));
       }
 
-      // Check local patron_orders to populate items if db items array is empty
-      const stored = localStorage.getItem("patron_orders");
-      let localOrders: any[] = [];
-      if (stored) {
-        try { localOrders = JSON.parse(stored); } catch (e) {}
-      }
-
-      if (fetchedOrders.length > 0) {
-        fetchedOrders = fetchedOrders.map((fo) => {
-          if (!fo.items || fo.items.length === 0) {
-            const matchedLocal = localOrders.find((lo) => String(lo.dbId) === String(fo.id));
-            if (matchedLocal && matchedLocal.items) {
-              return { ...fo, items: matchedLocal.items };
-            }
-          }
-          return fo;
-        });
-      }
-
       const userWishlist = (wishlistData.data || []).filter((w: WishlistItem) => w.user_id === userId);
 
       setOrders(fetchedOrders);
@@ -336,8 +317,8 @@ export default function MyAccountPage() {
                 <p className="text-xs text-[#5A554C] py-6 text-center">No orders yet. Start exploring our collection!</p>
               ) : (
                 <div className="space-y-2">
-                  {orders.slice(0, 5).map((o) => (
-                    <div key={o.id} className="flex items-center justify-between py-2.5 border-b border-[#E8E2D5] last:border-0">
+                  {orders.slice(0, 5).map((o, idx) => (
+                    <div key={`recent-ord-${o.id}-${idx}`} className="flex items-center justify-between py-2.5 border-b border-[#E8E2D5] last:border-0">
                       <div>
                         <p className="text-xs font-mono font-bold text-[#8C6D2B]">#{o.order_code ? `MAISON-${o.order_code}` : `ACQ-${o.id}`}</p>
                         <p className="text-[10px] text-[#5A554C]">{fmtDate(o.created_at)}</p>
@@ -387,8 +368,8 @@ export default function MyAccountPage() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#E8E2D5]">
-                    {orders.map((o) => (
-                      <tr key={o.id} className="hover:bg-[#FFFDF9] transition-colors">
+                    {orders.map((o, idx) => (
+                      <tr key={`ord-${o.id}-${idx}`} className="hover:bg-[#FFFDF9] transition-colors">
                         <td className="px-5 py-3.5 font-mono font-bold text-[#8C6D2B]">
                           #{o.order_code ? `MAISON-${o.order_code}` : `ACQ-${o.id}`}
                         </td>
@@ -550,19 +531,29 @@ export default function MyAccountPage() {
                 </div>
               </div>
 
-              {/* Email */}
+              {/* Email (Non-editable) */}
               <div>
-                <label className="block text-[11px] font-bold uppercase tracking-widest text-[#1C1A17] mb-2">Email Address</label>
+                <div className="flex items-center justify-between mb-2">
+                  <label className="block text-[11px] font-bold uppercase tracking-widest text-[#1C1A17]">
+                    Email Address
+                  </label>
+                  <span className="text-[10px] text-[#8C6D2B] font-semibold flex items-center gap-1 bg-[#1C1A17]/5 px-2 py-0.5 rounded border border-[#E8E2D5]">
+                    <Lock className="w-2.5 h-2.5" /> Non-editable
+                  </span>
+                </div>
                 <div className="relative">
                   <Mail className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#8C6D2B] w-4 h-4" />
                   <input
                     type="email"
                     value={editEmail}
-                    onChange={(e) => setEditEmail(e.target.value)}
-                    className="w-full pl-10 pr-4 py-3 bg-[#FAF8F5] border border-[#E8E2D5] text-[#1C1A17] text-sm rounded-xl focus:outline-none focus:border-[#1C1A17] transition-all"
-                    required
+                    readOnly
+                    disabled
+                    className="w-full pl-10 pr-4 py-3 bg-[#EFECE6]/70 border border-[#E8E2D5] text-[#5A554C] text-sm rounded-xl cursor-not-allowed font-mono opacity-80"
                   />
                 </div>
+                <p className="text-[10px] text-[#7A7468] mt-1.5 font-light">
+                  Email address is permanently linked to your account identity and cannot be altered.
+                </p>
               </div>
 
               {/* Password */}

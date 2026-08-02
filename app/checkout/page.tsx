@@ -16,7 +16,7 @@ import {
 import Link from "next/link";
 import Layout from "../components/Layouts";
 import { COUNTRIES, getCountryByName } from "../common/countries";
-import { apiUrl } from "../common/http";
+import { apiUrl, localBaseUrl } from "../common/http";
 
 interface CheckoutFormData {
   email: string;
@@ -28,6 +28,9 @@ interface CheckoutFormData {
   state: string;
   zipCode: string;
   country: string;
+  paymentMethod: "card" | "bkash" | "nagad" | "cod";
+  mobileNumber: string;
+  transactionId: string;
   cardNumber: string;
   expiryDate: string;
   cvv: string;
@@ -49,6 +52,9 @@ export default function CheckoutPage() {
     state: "",
     zipCode: "",
     country: "Bangladesh",
+    paymentMethod: "card",
+    mobileNumber: "",
+    transactionId: "",
     cardNumber: "",
     expiryDate: "",
     cvv: "",
@@ -170,9 +176,28 @@ export default function CheckoutPage() {
     }
   };
 
+  const [appliedCoupon, setAppliedCoupon] = useState<{
+    code: string;
+    discountAmount: number;
+    discountType: string;
+    discountValue: number;
+  } | null>(null);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const saved = localStorage.getItem("applied_cart_coupon");
+    if (saved) {
+      try {
+        setAppliedCoupon(JSON.parse(saved));
+      } catch (e) {}
+    }
+  }, []);
+
   const subtotal = getCartTotal();
-  const tax = subtotal * 0.1;
-  const total = subtotal + tax;
+  const discountAmount = appliedCoupon ? Math.min(appliedCoupon.discountAmount, subtotal) : 0;
+  const subtotalAfterDiscount = Math.max(0, subtotal - discountAmount);
+  const tax = subtotalAfterDiscount * 0.1;
+  const total = subtotalAfterDiscount + tax;
 
   const handleInputChange = (
     e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>
@@ -209,14 +234,34 @@ export default function CheckoutPage() {
         };
         if (token) headers.Authorization = `Bearer ${token}`;
 
+        let appliedCouponCode: string | null = null;
+        if (typeof window !== "undefined") {
+          const savedCouponRaw = localStorage.getItem("applied_cart_coupon");
+          if (savedCouponRaw) {
+            try {
+              appliedCouponCode = JSON.parse(savedCouponRaw).code;
+            } catch (e) {}
+          }
+        }
+
         const res = await fetch(`${apiUrl}/orders/place`, {
           method: "POST",
           headers,
           body: JSON.stringify({
             user_id: currentUserId,
             total_amount: subtotal,
+            discount_amount: discountAmount,
             shipping_fee: tax,
             final_amount: total,
+            payment_method: formData.paymentMethod,
+            card_number: formData.cardNumber,
+            coupon_code: appliedCouponCode,
+            transaction_reference: formData.paymentMethod === "card"
+              ? `CARD-${formData.cardNumber.slice(-4) || "8888"}`
+              : formData.paymentMethod === "cod"
+              ? `COD-${Date.now().toString(36).toUpperCase()}`
+              : formData.transactionId || `TRX-${Date.now().toString(36).toUpperCase()}`,
+            mobile_number: formData.mobileNumber || formData.phone,
             items: cartItems.map((ci) => ({
               product_id: ci.product.id,
               quantity: ci.quantity,
@@ -248,7 +293,7 @@ export default function CheckoutPage() {
         items: cartItems.map((item, idx) => {
           let img = item.product.images && item.product.images.length > 0 ? item.product.images[0].image_url : "/women_fashon.jpg";
           if (img && !img.startsWith("http")) {
-            img = `http://127.0.0.1:8000${img.startsWith("/") ? "" : "/"}${img}`;
+            img = `${localBaseUrl}${img.startsWith("/") ? "" : "/"}${img}`;
           }
           return {
             id: `item-${idx}-${Date.now()}`,
@@ -283,6 +328,11 @@ export default function CheckoutPage() {
         method: "DELETE",
         headers,
       });
+
+      // Clear applied promo coupon so subsequent orders do not retain previous coupon
+      if (typeof window !== "undefined") {
+        localStorage.removeItem("applied_cart_coupon");
+      }
 
       setOrderComplete(true);
       clearCart();
@@ -590,102 +640,254 @@ export default function CheckoutPage() {
                   </div>
                 </div>
 
-                {/* Section 3: Payment Information */}
+                {/* Section 3: Payment Method Selection */}
                 <div className="bg-[#FAF8F5]/80 rounded-2xl p-5 border border-[#E8E2D5] space-y-4">
                   <div className="flex items-center gap-2 pb-2 border-b border-[#E8E2D5]">
                     <span className="w-6 h-6 rounded-full bg-[#1C1A17] text-[#D4AF37] text-xs font-bold font-mono flex items-center justify-center">3</span>
                     <h2 className="text-base font-serif font-bold text-[#1C1A17]">
-                      Private Payment Protocol
+                      Payment Method
                     </h2>
                   </div>
 
-                  <div className="space-y-4">
-                    <div>
-                      <label className="block text-[10px] font-bold uppercase tracking-widest text-[#1C1A17] mb-1.5">
-                        Card Number <span className="text-rose-600">*</span>
-                      </label>
-                      <input
-                        type="text"
-                        name="cardNumber"
-                        placeholder="4532 8912 3456 7890"
-                        maxLength={19}
-                        required
-                        value={formData.cardNumber}
-                        onChange={(e) => {
-                          const digitsOnly = e.target.value.replace(/\D/g, "").slice(0, 16);
-                          const formatted = digitsOnly.replace(/(.{4})/g, "$1 ").trim();
-                          const updated = { ...formData, cardNumber: formatted };
-                          setFormData(updated);
-                          saveCheckoutDraft(updated);
-                        }}
-                        className="w-full px-4 py-3 bg-white border border-[#E8E2D5] text-[#1C1A17] text-sm placeholder-[#9E988D] rounded-xl focus:outline-none focus:border-[#1C1A17] transition-all shadow-sm font-mono tracking-wider"
-                      />
-                    </div>
+                  {/* Method Choice Grid */}
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                    {/* 1. Credit / Debit Card */}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const updated = { ...formData, paymentMethod: "card" as const };
+                        setFormData(updated);
+                        saveCheckoutDraft(updated);
+                      }}
+                      className={`p-3.5 rounded-xl border text-center transition-all flex flex-col items-center justify-center gap-1.5 cursor-pointer ${
+                        formData.paymentMethod === "card"
+                          ? "bg-[#1C1A17] text-white border-[#1C1A17] shadow-md ring-2 ring-[#C5A059]"
+                          : "bg-white text-[#1C1A17] border-[#E8E2D5] hover:border-[#C5A059]"
+                      }`}
+                    >
+                      <CreditCard className={`w-5 h-5 ${formData.paymentMethod === "card" ? "text-[#D4AF37]" : "text-[#8C6D2B]"}`} />
+                      <span className="text-[11px] font-bold uppercase tracking-wider">Card</span>
+                    </button>
 
-                    <div>
-                      <label className="block text-[10px] font-bold uppercase tracking-widest text-[#1C1A17] mb-1.5">
-                        Name on Card <span className="text-rose-600">*</span>
-                      </label>
-                      <input
-                        type="text"
-                        name="nameOnCard"
-                        placeholder="JEAN DUPONT"
-                        required
-                        value={formData.nameOnCard}
-                        onChange={handleInputChange}
-                        className="w-full px-4 py-3 bg-white border border-[#E8E2D5] text-[#1C1A17] text-sm placeholder-[#9E988D] rounded-xl focus:outline-none focus:border-[#1C1A17] transition-all shadow-sm uppercase"
-                      />
-                    </div>
+                    {/* 2. bKash */}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const updated = { ...formData, paymentMethod: "bkash" as const };
+                        setFormData(updated);
+                        saveCheckoutDraft(updated);
+                      }}
+                      className={`p-3.5 rounded-xl border text-center transition-all flex flex-col items-center justify-center gap-1.5 cursor-pointer ${
+                        formData.paymentMethod === "bkash"
+                          ? "bg-[#E2136E] text-white border-[#E2136E] shadow-md ring-2 ring-[#E2136E]/40"
+                          : "bg-white text-[#1C1A17] border-[#E8E2D5] hover:border-[#E2136E]"
+                      }`}
+                    >
+                      <img src="/bkash.png" alt="bKash Logo" className="h-12 w-auto object-contain bg-white rounded p-1" />
+                      <span className="text-[11px] font-bold uppercase tracking-wider">bKash</span>
+                    </button>
 
-                    <div className="grid grid-cols-2 gap-4">
-                      <div>
-                        <label className="block text-[10px] font-bold uppercase tracking-widest text-[#1C1A17] mb-1.5">
-                          Expiration Date <span className="text-rose-600">*</span>
-                        </label>
-                        <input
-                          type="text"
-                          name="expiryDate"
-                          placeholder="MM / YY"
-                          maxLength={7}
-                          required
-                          value={formData.expiryDate}
-                          onChange={(e) => {
-                            let digits = e.target.value.replace(/\D/g, "").slice(0, 4);
-                            if (digits.length >= 2) {
-                              const month = Math.min(12, Math.max(1, parseInt(digits.slice(0, 2), 10)));
-                              const formattedMonth = month < 10 ? `0${month}` : `${month}`;
-                              const year = digits.slice(2);
-                              digits = `${formattedMonth} / ${year}`;
-                            }
-                            const updated = { ...formData, expiryDate: digits };
-                            setFormData(updated);
-                            saveCheckoutDraft(updated);
-                          }}
-                          className="w-full px-4 py-3 bg-white border border-[#E8E2D5] text-[#1C1A17] text-sm placeholder-[#9E988D] rounded-xl focus:outline-none focus:border-[#1C1A17] transition-all shadow-sm font-mono text-center tracking-widest"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-[10px] font-bold uppercase tracking-widest text-[#1C1A17] mb-1.5">
-                          Security CVV <span className="text-rose-600">*</span>
-                        </label>
-                        <input
-                          type="text"
-                          name="cvv"
-                          placeholder="123"
-                          maxLength={4}
-                          required
-                          value={formData.cvv}
-                          onChange={(e) => {
-                            const digitsOnly = e.target.value.replace(/\D/g, "").slice(0, 4);
-                            const updated = { ...formData, cvv: digitsOnly };
-                            setFormData(updated);
-                            saveCheckoutDraft(updated);
-                          }}
-                          className="w-full px-4 py-3 bg-white border border-[#E8E2D5] text-[#1C1A17] text-sm placeholder-[#9E988D] rounded-xl focus:outline-none focus:border-[#1C1A17] transition-all shadow-sm font-mono text-center tracking-widest"
-                        />
-                      </div>
-                    </div>
+                    {/* 3. Nagad */}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const updated = { ...formData, paymentMethod: "nagad" as const };
+                        setFormData(updated);
+                        saveCheckoutDraft(updated);
+                      }}
+                      className={`p-3.5 rounded-xl border text-center transition-all flex flex-col items-center justify-center gap-1.5 cursor-pointer ${
+                        formData.paymentMethod === "nagad"
+                          ? "bg-[#F7931E] text-white border-[#F7931E] shadow-md ring-2 ring-[#F7931E]/40"
+                          : "bg-white text-[#1C1A17] border-[#E8E2D5] hover:border-[#F7931E]"
+                      }`}
+                    >
+                      <img src="/nagad.png" alt="Nagad Logo" className="h-12 w-auto object-contain bg-white rounded p-1" />
+                      <span className="text-[11px] font-bold uppercase tracking-wider">Nagad</span>
+                    </button>
+
+                    {/* 4. Cash on Delivery */}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const updated = { ...formData, paymentMethod: "cod" as const };
+                        setFormData(updated);
+                        saveCheckoutDraft(updated);
+                      }}
+                      className={`p-3.5 rounded-xl border text-center transition-all flex flex-col items-center justify-center gap-1.5 cursor-pointer ${
+                        formData.paymentMethod === "cod"
+                          ? "bg-[#1C1A17] text-white border-[#1C1A17] shadow-md ring-2 ring-[#C5A059]"
+                          : "bg-white text-[#1C1A17] border-[#E8E2D5] hover:border-[#C5A059]"
+                      }`}
+                    >
+                      <Crown className={`w-5 h-5 ${formData.paymentMethod === "cod" ? "text-[#D4AF37]" : "text-[#8C6D2B]"}`} />
+                      <span className="text-[11px] font-bold uppercase tracking-wider">COD</span>
+                    </button>
                   </div>
+
+                  {/* Dynamic Fields for Credit/Debit Card */}
+                  {formData.paymentMethod === "card" && (
+                    <div className="space-y-4 pt-2">
+                      <div>
+                        <label className="block text-[10px] font-bold uppercase tracking-widest text-[#1C1A17] mb-1.5">
+                          Card Number <span className="text-rose-600">*</span>
+                        </label>
+                        <input
+                          type="text"
+                          name="cardNumber"
+                          placeholder="4532 8912 3456 7890"
+                          maxLength={19}
+                          required={formData.paymentMethod === "card"}
+                          value={formData.cardNumber}
+                          onChange={(e) => {
+                            const digitsOnly = e.target.value.replace(/\D/g, "").slice(0, 16);
+                            const formatted = digitsOnly.replace(/(.{4})/g, "$1 ").trim();
+                            const updated = { ...formData, cardNumber: formatted };
+                            setFormData(updated);
+                            saveCheckoutDraft(updated);
+                          }}
+                          className="w-full px-4 py-3 bg-white border border-[#E8E2D5] text-[#1C1A17] text-sm placeholder-[#9E988D] rounded-xl focus:outline-none focus:border-[#1C1A17] transition-all shadow-sm font-mono tracking-wider"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-[10px] font-bold uppercase tracking-widest text-[#1C1A17] mb-1.5">
+                          Name on Card <span className="text-rose-600">*</span>
+                        </label>
+                        <input
+                          type="text"
+                          name="nameOnCard"
+                          placeholder="JEAN DUPONT"
+                          required={formData.paymentMethod === "card"}
+                          value={formData.nameOnCard}
+                          onChange={handleInputChange}
+                          className="w-full px-4 py-3 bg-white border border-[#E8E2D5] text-[#1C1A17] text-sm placeholder-[#9E988D] rounded-xl focus:outline-none focus:border-[#1C1A17] transition-all shadow-sm uppercase"
+                        />
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-4">
+                        <div>
+                          <label className="block text-[10px] font-bold uppercase tracking-widest text-[#1C1A17] mb-1.5">
+                            Expiration Date <span className="text-rose-600">*</span>
+                          </label>
+                          <input
+                            type="text"
+                            name="expiryDate"
+                            placeholder="MM / YY"
+                            maxLength={7}
+                            required={formData.paymentMethod === "card"}
+                            value={formData.expiryDate}
+                            onChange={(e) => {
+                              let digits = e.target.value.replace(/\D/g, "").slice(0, 4);
+                              if (digits.length >= 2) {
+                                const month = Math.min(12, Math.max(1, parseInt(digits.slice(0, 2), 10)));
+                                const formattedMonth = month < 10 ? `0${month}` : `${month}`;
+                                const year = digits.slice(2);
+                                digits = `${formattedMonth} / ${year}`;
+                              }
+                              const updated = { ...formData, expiryDate: digits };
+                              setFormData(updated);
+                              saveCheckoutDraft(updated);
+                            }}
+                            className="w-full px-4 py-3 bg-white border border-[#E8E2D5] text-[#1C1A17] text-sm placeholder-[#9E988D] rounded-xl focus:outline-none focus:border-[#1C1A17] transition-all shadow-sm font-mono text-center tracking-widest"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[10px] font-bold uppercase tracking-widest text-[#1C1A17] mb-1.5">
+                            Security CVV <span className="text-rose-600">*</span>
+                          </label>
+                          <input
+                            type="text"
+                            name="cvv"
+                            placeholder="123"
+                            maxLength={4}
+                            required={formData.paymentMethod === "card"}
+                            value={formData.cvv}
+                            onChange={(e) => {
+                              const digitsOnly = e.target.value.replace(/\D/g, "").slice(0, 4);
+                              const updated = { ...formData, cvv: digitsOnly };
+                              setFormData(updated);
+                              saveCheckoutDraft(updated);
+                            }}
+                            className="w-full px-4 py-3 bg-white border border-[#E8E2D5] text-[#1C1A17] text-sm placeholder-[#9E988D] rounded-xl focus:outline-none focus:border-[#1C1A17] transition-all shadow-sm font-mono text-center tracking-widest"
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Dynamic Fields for Mobile Banking: bKash / Nagad */}
+                  {(formData.paymentMethod === "bkash" || formData.paymentMethod === "nagad") && (
+                    <div className="space-y-4 pt-2 bg-white/70 p-4 rounded-xl border border-[#E8E2D5]">
+                      <div className="p-3.5 bg-[#FAF8F5] border border-[#D4AF37]/30 rounded-xl text-xs space-y-1.5 flex items-center justify-between gap-3">
+                        <div>
+                          <p className="font-bold uppercase tracking-wider text-[#8C6D2B]">
+                            {formData.paymentMethod === "bkash" ? "bKash Merchant Payment Instructions" : "Nagad Merchant Payment Instructions"}
+                          </p>
+                          <p className="text-[#5A554C] mt-0.5">
+                            Please send total amount <strong className="text-[#1C1A17] font-mono">৳{Math.round(total).toLocaleString()}</strong> to Merchant Number: <span className="font-mono font-bold text-[#8C6D2B]">01700-000000</span>
+                          </p>
+                        </div>
+                        <img
+                          src={formData.paymentMethod === "bkash" ? "/bkash.png" : "/nagad.png"}
+                          alt="Mobile Payment Brand Logo"
+                          className="h-14 w-auto object-contain shrink-0 bg-white rounded p-1 shadow-sm"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-[10px] font-bold uppercase tracking-widest text-[#1C1A17] mb-1.5">
+                          {formData.paymentMethod === "bkash" ? "bKash Wallet Number" : "Nagad Wallet Number"} <span className="text-rose-600">*</span>
+                        </label>
+                        <input
+                          type="text"
+                          name="mobileNumber"
+                          placeholder="01712345678"
+                          required={formData.paymentMethod === "bkash" || formData.paymentMethod === "nagad"}
+                          value={formData.mobileNumber}
+                          onChange={(e) => {
+                            const val = e.target.value.replace(/\D/g, "").slice(0, 11);
+                            const updated = { ...formData, mobileNumber: val };
+                            setFormData(updated);
+                            saveCheckoutDraft(updated);
+                          }}
+                          className="w-full px-4 py-3 bg-white border border-[#E8E2D5] text-[#1C1A17] text-sm font-mono placeholder-[#9E988D] rounded-xl focus:outline-none focus:border-[#1C1A17] transition-all shadow-sm"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-[10px] font-bold uppercase tracking-widest text-[#1C1A17] mb-1.5">
+                          TrxID (Transaction ID) <span className="text-rose-600">*</span>
+                        </label>
+                        <input
+                          type="text"
+                          name="transactionId"
+                          placeholder="8N7A6D5E4F"
+                          required={formData.paymentMethod === "bkash" || formData.paymentMethod === "nagad"}
+                          value={formData.transactionId}
+                          onChange={(e) => {
+                            const updated = { ...formData, transactionId: e.target.value.toUpperCase() };
+                            setFormData(updated);
+                            saveCheckoutDraft(updated);
+                          }}
+                          className="w-full px-4 py-3 bg-white border border-[#E8E2D5] text-[#1C1A17] text-sm font-mono placeholder-[#9E988D] rounded-xl focus:outline-none focus:border-[#1C1A17] transition-all shadow-sm uppercase tracking-wider"
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Dynamic Message for Cash on Delivery (COD) */}
+                  {formData.paymentMethod === "cod" && (
+                    <div className="pt-2 bg-white/70 p-4 rounded-xl border border-[#E8E2D5]">
+                      <div className="p-3 bg-[#FAF8F5] border border-[#D4AF37]/40 rounded-lg text-xs space-y-1">
+                        <p className="font-bold uppercase tracking-wider text-[#8C6D2B]">
+                          Cash on Delivery (COD)
+                        </p>
+                        <p className="text-[#5A554C]">
+                          Pay the total amount <strong className="text-[#1C1A17] font-mono">৳{Math.round(total).toLocaleString()}</strong> in cash directly to our white-glove courier upon delivery.
+                        </p>
+                      </div>
+                    </div>
+                  )}
                 </div>
 
                 {/* Submit Action Button */}

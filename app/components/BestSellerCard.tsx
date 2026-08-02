@@ -126,11 +126,15 @@ const BestSellerCard: React.FC<BestSellerCardProps> = ({
                   <span className="text-xs text-[#7A7468] font-medium">{product.category}</span>
                 </div>
 
-                <div className="flex items-center gap-4 text-xs font-medium text-[#2E7D32]">
-                  <div className="flex items-center gap-1">
-                    <TrendingUp className="w-3.5 h-3.5 text-[#2E7D32]" />
-                    <span>{product.salesCount.toLocaleString()} Patron Acquisitions</span>
-                  </div>
+                <div className="flex items-center gap-2 mt-1">
+                  <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${
+                    product.stock > 0 ? 'bg-emerald-50 text-emerald-800 border border-emerald-200' : 'bg-rose-50 text-rose-800 border border-rose-200'
+                  }`}>
+                    {product.stock > 0 ? `In Stock (${product.stock})` : 'Out of Stock (0)'}
+                  </span>
+                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-[#FAF8F5] text-[#8C6D2B] border border-[#E8E2D5]">
+                    {product.salesCount || 0} Sold
+                  </span>
                 </div>
               </div>
 
@@ -225,11 +229,11 @@ const BestSellerCard: React.FC<BestSellerCardProps> = ({
               <div className="absolute top-3 right-3 z-10">
                 {product.stock > 0 ? (
                   <span className="bg-white/90 backdrop-blur-md text-emerald-800 border border-emerald-200 px-3 py-1 rounded-full text-[9px] font-bold uppercase tracking-wider shadow-sm">
-                    In Atelier
+                    In Stock ({product.stock})
                   </span>
                 ) : (
                   <span className="bg-white/90 backdrop-blur-md text-rose-800 border border-rose-200 px-3 py-1 rounded-full text-[9px] font-bold uppercase tracking-wider shadow-sm">
-                    Vault Reserved
+                    Out of Stock (0)
                   </span>
                 )}
               </div>
@@ -266,10 +270,11 @@ const BestSellerCard: React.FC<BestSellerCardProps> = ({
                   <span className="text-xs text-[#7A7468] font-medium">{product.category}</span>
                 </div>
 
-                {/* Patron Acquisitions */}
-                <div className="inline-flex items-center gap-2 p-2.5 bg-[#FAF8F5] border border-[#E8E2D5] rounded-xl text-xs text-[#2E7D32] font-semibold mb-4">
-                  <TrendingUp className="w-4 h-4 text-[#2E7D32]" />
-                  <span>{product.salesCount.toLocaleString()} Patron Acquisitions</span>
+                {/* Sold Amount Badge */}
+                <div className="inline-flex items-center gap-2 p-2 bg-[#FAF8F5] border border-[#E8E2D5] rounded-xl text-xs font-semibold mb-4">
+                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-[#FAF8F5] text-[#8C6D2B] border border-[#E8E2D5]">
+                    {product.salesCount || 0} Sold
+                  </span>
                 </div>
               </div>
 
@@ -353,11 +358,11 @@ const BestSellerCard: React.FC<BestSellerCardProps> = ({
           <div className="absolute top-3 right-3 z-10">
             {product.stock > 0 ? (
               <span className="bg-white/90 backdrop-blur-md text-emerald-800 border border-emerald-200 px-3 py-1 rounded-full text-[9px] font-bold uppercase tracking-wider shadow-sm">
-                In Atelier
+                In Stock ({product.stock})
               </span>
             ) : (
               <span className="bg-white/90 backdrop-blur-md text-rose-800 border border-rose-200 px-3 py-1 rounded-full text-[9px] font-bold uppercase tracking-wider shadow-sm">
-                Vault Reserved
+                Out of Stock (0)
               </span>
             )}
           </div>
@@ -417,7 +422,7 @@ const BestSellerCard: React.FC<BestSellerCardProps> = ({
             <div className="flex items-center justify-between text-xs mb-4 p-2.5 bg-[#FAF8F5] border border-[#E8E2D5] rounded-xl">
               <div className="flex items-center gap-1 text-[#2E7D32] font-semibold">
                 <TrendingUp className="w-3.5 h-3.5" />
-                <span>{product.salesCount.toLocaleString()} Patron Acquisitions</span>
+                <span>{product.salesCount.toLocaleString()} Sold</span>
               </div>
             </div>
           </div>

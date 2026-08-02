@@ -1,14 +1,17 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { apiUrl, adminToken, safeParseJson } from "../../common/http";
+import { apiUrl, adminToken, safeParseJson, getImageUrl } from "../../common/http";
 import Link from "next/link";
 import AdminLayout from "../AdminLayout";
 import Pagination from "../components/Pagination";
+import TopControlBar from "../components/TopControlBar";
+import { Upload, Tag } from "lucide-react";
 
 interface Brand {
   id: number;
   name: string;
+  image?: string | null;
   status: number | string;
   created_at?: string;
   updated_at?: string;
@@ -22,6 +25,8 @@ export default function BrandList() {
   // View & Edit Modal States
   const [viewBrand, setViewBrand] = useState<Brand | null>(null);
   const [editBrand, setEditBrand] = useState<Brand | null>(null);
+  const [editImageFile, setEditImageFile] = useState<File | null>(null);
+  const [editImagePreview, setEditImagePreview] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
   // Pagination states
@@ -37,11 +42,23 @@ export default function BrandList() {
         },
       });
       const data = await safeParseJson(res);
-      setBrands(data.data || data);
-    } catch (err) {
-      console.error("Error fetching brands:", err);
-    } finally {
       setLoading(false);
+
+      if (res.ok && data) {
+        if (Array.isArray(data.data)) {
+          setBrands(data.data);
+        } else if (Array.isArray(data)) {
+          setBrands(data);
+        } else {
+          setBrands([]);
+        }
+      } else {
+        setBrands([]);
+      }
+    } catch (error) {
+      console.error("Failed to fetch brands:", error);
+      setLoading(false);
+      setBrands([]);
     }
   };
 
@@ -52,13 +69,12 @@ export default function BrandList() {
       const res = await fetch(`${apiUrl}/brands/${id}`, {
         method: "DELETE",
         headers: {
-          Accept: "application/json",
-          Authorization: `Bearer ${adminToken()}`
+          Authorization: `Bearer ${adminToken()}`,
         },
       });
 
       if (res.ok) {
-        setBrands(brands.filter((b) => b.id !== id));
+        setBrands((prev) => prev.filter((b) => b.id !== id));
       } else {
         const err = await safeParseJson(res);
         alert("❌ Error deleting brand: " + (err.message || "Failed to delete"));
@@ -69,23 +85,34 @@ export default function BrandList() {
     }
   };
 
+  const handleEditImageChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (e.target.files && e.target.files[0]) {
+      const file = e.target.files[0];
+      setEditImageFile(file);
+      setEditImagePreview(URL.createObjectURL(file));
+    }
+  };
+
   const handleUpdate = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editBrand) return;
 
     try {
       setSaving(true);
+      const formData = new FormData();
+      formData.append("_method", "PUT");
+      formData.append("name", editBrand.name);
+      formData.append("status", String(editBrand.status));
+      if (editImageFile) {
+        formData.append("image", editImageFile);
+      }
+
       const res = await fetch(`${apiUrl}/brands/${editBrand.id}`, {
-        method: "PUT",
+        method: "POST",
         headers: {
-          "Content-Type": "application/json",
-          Accept: "application/json",
           Authorization: `Bearer ${adminToken()}`,
         },
-        body: JSON.stringify({
-          name: editBrand.name,
-          status: Number(editBrand.status),
-        }),
+        body: formData,
       });
 
       const result = await res.json();
@@ -95,6 +122,8 @@ export default function BrandList() {
         const updated = result.data || editBrand;
         setBrands((prev) => prev.map((b) => (b.id === editBrand.id ? { ...b, ...updated } : b)));
         setEditBrand(null);
+        setEditImageFile(null);
+        setEditImagePreview(null);
       } else {
         alert("❌ Error updating brand: " + (result.message || "Failed to update"));
       }
@@ -166,11 +195,19 @@ export default function BrandList() {
           </div>
         ) : (
           <div className="space-y-4">
+            <TopControlBar
+              itemsPerPage={itemsPerPage}
+              totalItems={filteredBrands.length}
+              onItemsPerPageChange={setItemsPerPage}
+              onPageChange={setCurrentPage}
+              itemLabel="brands"
+            />
             <div className="overflow-x-auto bg-white/90 backdrop-blur-md rounded-2xl border border-[#E8E2D5] shadow-sm">
               <table className="min-w-full text-xs text-left border-collapse">
                 <thead>
                   <tr className="border-b border-[#E8E2D5] text-[#8C6D2B] font-bold uppercase tracking-widest text-[10px] bg-[#FAF8F5]">
                     <th className="px-6 py-4">ID</th>
+                    <th className="px-6 py-4">Logo</th>
                     <th className="px-6 py-4">Name</th>
                     <th className="px-6 py-4">Status</th>
                     <th className="px-6 py-4 text-center">Actions</th>
@@ -183,6 +220,19 @@ export default function BrandList() {
                       className="hover:bg-[#FFFDF9] transition-colors"
                     >
                       <td className="px-6 py-4 font-mono font-bold text-[#8C6D2B]">#{brand.id}</td>
+                      <td className="px-6 py-4">
+                        {brand.image ? (
+                          <img
+                            src={getImageUrl(brand.image)}
+                            alt={brand.name}
+                            className="w-10 h-10 object-contain rounded-lg border border-[#E8E2D5] bg-[#FAF8F5] p-1"
+                          />
+                        ) : (
+                          <div className="w-10 h-10 rounded-lg border border-[#E8E2D5] bg-[#FAF8F5] flex items-center justify-center text-[#8C6D2B]">
+                            <Tag className="w-4 h-4" />
+                          </div>
+                        )}
+                      </td>
                       <td className="px-6 py-4 font-serif font-semibold text-[#1C1A17]">{brand.name}</td>
                       <td className="px-6 py-4">
                         {Number(brand.status) === 1 ? (
@@ -205,7 +255,11 @@ export default function BrandList() {
                             👁
                           </button>
                           <button
-                            onClick={() => setEditBrand(brand)}
+                            onClick={() => {
+                              setEditBrand(brand);
+                              setEditImageFile(null);
+                              setEditImagePreview(null);
+                            }}
                             className="p-1.5 rounded-lg border border-[#E8E2D5] text-[#1C1A17] hover:border-[#C5A059] hover:bg-[#FAF8F5] transition-all"
                             title="Edit Brand"
                           >
@@ -239,11 +293,11 @@ export default function BrandList() {
         {/* View Modal */}
         {viewBrand && (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm p-4 animate-in fade-in duration-200">
-            <div className="bg-[#FAF8F5] border border-[#E8E2D5] rounded-2xl max-w-md w-full p-6 shadow-xl space-y-6">
+            <div className="bg-[#FAF8F5] border border-[#E8E2D5] rounded-2xl max-w-md w-full p-6 shadow-xl space-y-5">
               <div className="flex justify-between items-start border-b border-[#E8E2D5] pb-4">
                 <div>
-                  <span className="text-[9px] font-bold uppercase tracking-[0.2em] text-[#8C6D2B]">Brand Profile</span>
-                  <h3 className="text-xl font-serif text-[#1C1A17]">{viewBrand.name}</h3>
+                  <span className="text-[9px] font-bold uppercase tracking-[0.2em] text-[#8C6D2B]">Brand Record</span>
+                  <h3 className="text-xl font-serif text-[#1C1A17]">Brand #{viewBrand.id}</h3>
                 </div>
                 <button
                   onClick={() => setViewBrand(null)}
@@ -253,29 +307,35 @@ export default function BrandList() {
                 </button>
               </div>
 
-              <div className="space-y-3 text-xs">
-                <div className="flex justify-between py-2 border-b border-[#E8E2D5]">
-                  <span className="text-[#5A554C]">Brand ID</span>
-                  <span className="font-mono font-bold text-[#8C6D2B]">#{viewBrand.id}</span>
+              {viewBrand.image && (
+                <div className="flex justify-center py-2">
+                  <img
+                    src={getImageUrl(viewBrand.image)}
+                    alt={viewBrand.name}
+                    className="w-24 h-24 object-contain rounded-xl border border-[#E8E2D5] bg-white p-2"
+                  />
                 </div>
-                <div className="flex justify-between py-2 border-b border-[#E8E2D5]">
-                  <span className="text-[#5A554C]">Brand Name</span>
-                  <span className="font-serif font-semibold text-[#1C1A17]">{viewBrand.name}</span>
-                </div>
-                <div className="flex justify-between py-2 border-b border-[#E8E2D5]">
-                  <span className="text-[#5A554C]">Status</span>
-                  <span className="font-bold text-[#8C6D2B]">
-                    {Number(viewBrand.status) === 1 ? "Active" : "Inactive"}
-                  </span>
-                </div>
+              )}
+
+              <div className="text-xs divide-y divide-[#E8E2D5]">
+                {[
+                  ["Brand Name", viewBrand.name],
+                  ["Status", Number(viewBrand.status) === 1 ? "Active" : "Inactive"],
+                  ["Registered Date", viewBrand.created_at ? new Date(viewBrand.created_at).toLocaleDateString() : "—"],
+                ].map(([label, val]) => (
+                  <div key={label} className="py-2.5 flex justify-between">
+                    <span className="text-[#8C6D2B] font-bold uppercase text-[10px]">{label}</span>
+                    <span className="font-serif font-semibold text-[#1C1A17]">{val}</span>
+                  </div>
+                ))}
               </div>
 
-              <div className="flex justify-end pt-4">
+              <div className="pt-2">
                 <button
                   onClick={() => setViewBrand(null)}
-                  className="px-5 py-2 bg-[#1C1A17] hover:bg-[#C5A059] text-white text-xs font-bold uppercase tracking-wider rounded-xl transition-all"
+                  className="w-full py-2.5 bg-[#1C1A17] text-white font-bold uppercase tracking-wider text-[11px] rounded-xl hover:bg-[#8C6D2B] transition-all"
                 >
-                  Close Detail
+                  Close Record
                 </button>
               </div>
             </div>
@@ -292,7 +352,11 @@ export default function BrandList() {
                   <h3 className="text-xl font-serif text-[#1C1A17]">Brand #{editBrand.id}</h3>
                 </div>
                 <button
-                  onClick={() => setEditBrand(null)}
+                  onClick={() => {
+                    setEditBrand(null);
+                    setEditImageFile(null);
+                    setEditImagePreview(null);
+                  }}
                   className="text-gray-400 hover:text-[#1C1A17] text-lg font-bold"
                 >
                   ✕
@@ -315,6 +379,31 @@ export default function BrandList() {
 
                 <div>
                   <label className="block text-[#8C6D2B] font-bold uppercase tracking-wider mb-1 text-[10px]">
+                    Brand Logo / Thumbnail
+                  </label>
+                  <div className="flex items-center gap-3">
+                    {(editImagePreview || editBrand.image) && (
+                      <img
+                        src={editImagePreview || getImageUrl(editBrand.image!)}
+                        alt="Brand thumbnail"
+                        className="w-14 h-14 object-contain rounded-lg border border-[#E8E2D5] bg-white p-1"
+                      />
+                    )}
+                    <label className="flex-1 border border-dashed border-[#E8E2D5] hover:border-[#C5A059] bg-white p-3 rounded-xl cursor-pointer flex items-center justify-center gap-2 text-xs text-[#8C6D2B] font-medium">
+                      <Upload className="w-4 h-4" />
+                      <span>{editImageFile ? editImageFile.name : "Upload New Logo"}</span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        onChange={handleEditImageChange}
+                        className="hidden"
+                      />
+                    </label>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-[#8C6D2B] font-bold uppercase tracking-wider mb-1 text-[10px]">
                     Publication Status
                   </label>
                   <select
@@ -330,7 +419,11 @@ export default function BrandList() {
                 <div className="flex justify-end gap-3 pt-4 border-t border-[#E8E2D5]">
                   <button
                     type="button"
-                    onClick={() => setEditBrand(null)}
+                    onClick={() => {
+                      setEditBrand(null);
+                      setEditImageFile(null);
+                      setEditImagePreview(null);
+                    }}
                     className="px-4 py-2 border border-[#E8E2D5] text-[#1C1A17] hover:bg-[#FAF8F5] text-xs font-bold uppercase tracking-wider rounded-xl transition-all"
                   >
                     Cancel

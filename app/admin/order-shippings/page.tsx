@@ -3,6 +3,8 @@
 import { useEffect, useState } from "react";
 import { apiUrl, adminToken } from "../../common/http";
 import AdminLayout from "../AdminLayout";
+import Pagination from "../components/Pagination";
+import TopControlBar from "../components/TopControlBar";
 import Link from "next/link";
 
 export interface OrderShipping {
@@ -25,6 +27,10 @@ export default function OrderShippingsPage() {
   const [editShipping, setEditShipping] = useState<OrderShipping | null>(null);
   const [saving, setSaving] = useState(false);
 
+  // Pagination states
+  const [currentPage, setCurrentPage] = useState(1);
+  const [itemsPerPage, setItemsPerPage] = useState(10);
+
   const fetchShippings = async () => {
     try {
       setLoader(true);
@@ -34,14 +40,17 @@ export default function OrderShippingsPage() {
       });
       const result = await res.json();
       setLoader(false);
-      if (result.status === 200 && Array.isArray(result.data)) {
+      if (Array.isArray(result.data)) {
         setOrderShippings(result.data);
+      } else if (Array.isArray(result)) {
+        setOrderShippings(result);
       } else {
-        console.error("Unexpected response:", result);
+        setOrderShippings([]);
       }
     } catch (error) {
       setLoader(false);
       console.error("Error fetching order shippings:", error);
+      setOrderShippings([]);
     }
   };
 
@@ -126,39 +135,57 @@ export default function OrderShippingsPage() {
             <p className="text-xs font-bold uppercase tracking-widest text-[#8C6D2B]">Loading Shipping Records...</p>
           </div>
         ) : filtered.length > 0 ? (
-          <div className="overflow-x-auto bg-white/90 backdrop-blur-md rounded-2xl border border-[#E8E2D5] shadow-sm">
-            <table className="min-w-full text-xs text-left border-collapse">
-              <thead>
-                <tr className="border-b border-[#E8E2D5] text-[#8C6D2B] font-bold uppercase tracking-widest text-[10px] bg-[#FAF8F5]">
-                  <th className="px-6 py-4">ID</th>
-                  <th className="px-6 py-4">Order</th>
-                  <th className="px-6 py-4">Address</th>
-                  <th className="px-6 py-4">Tracking Number</th>
-                  <th className="px-6 py-4">Created</th>
-                  <th className="px-6 py-4 text-center">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#E8E2D5]">
-                {filtered.map((s) => (
-                  <tr key={s.id} className="hover:bg-[#FFFDF9] transition-colors">
-                    <td className="px-6 py-4 font-mono font-bold text-[#8C6D2B]">#{s.id}</td>
-                    <td className="px-6 py-4 font-mono font-bold text-[#1C1A17]">#{s.order_id}</td>
-                    <td className="px-6 py-4 text-[#5A554C] max-w-xs truncate">{s.address}</td>
-                    <td className="px-6 py-4">
-                      <span className="inline-flex items-center px-2.5 py-1 rounded-md bg-[#FAF8F5] border border-[#E8E2D5] font-mono text-[11px] text-[#1C1A17]">{s.tracking_number}</span>
-                    </td>
-                    <td className="px-6 py-4 font-mono text-[#5A554C]">{fmtDate(s.created_at)}</td>
-                    <td className="px-6 py-4 text-center">
-                      <div className="flex items-center justify-center gap-2">
-                        <button onClick={() => setViewShipping(s)} className="p-1.5 rounded-lg border border-[#E8E2D5] hover:border-[#C5A059] hover:bg-[#FAF8F5] transition-all" title="View">👁</button>
-                        <button onClick={() => setEditShipping(s)} className="p-1.5 rounded-lg border border-[#E8E2D5] hover:border-[#C5A059] hover:bg-[#FAF8F5] transition-all" title="Edit">✏️</button>
-                        <button onClick={() => handleDelete(s.id)} className="p-1.5 rounded-lg border border-rose-200 text-rose-700 hover:bg-rose-50 transition-all" title="Delete">🗑</button>
-                      </div>
-                    </td>
+          <div className="space-y-4">
+            <TopControlBar
+              itemsPerPage={itemsPerPage}
+              totalItems={filtered.length}
+              onItemsPerPageChange={setItemsPerPage}
+              onPageChange={setCurrentPage}
+              itemLabel="shipping records"
+            />
+            <div className="overflow-x-auto bg-white/90 backdrop-blur-md rounded-2xl border border-[#E8E2D5] shadow-sm">
+              <table className="min-w-full text-xs text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-[#E8E2D5] text-[#8C6D2B] font-bold uppercase tracking-widest text-[10px] bg-[#FAF8F5]">
+                    <th className="px-6 py-4">ID</th>
+                    <th className="px-6 py-4">Order</th>
+                    <th className="px-6 py-4">Address</th>
+                    <th className="px-6 py-4">Tracking Number</th>
+                    <th className="px-6 py-4">Created</th>
+                    <th className="px-6 py-4 text-center">Actions</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody className="divide-y divide-[#E8E2D5]">
+                  {filtered
+                    .slice((currentPage - 1) * itemsPerPage, currentPage * itemsPerPage)
+                    .map((s) => (
+                      <tr key={s.id} className="hover:bg-[#FFFDF9] transition-colors">
+                        <td className="px-6 py-4 font-mono font-bold text-[#8C6D2B]">#{s.id}</td>
+                        <td className="px-6 py-4 font-mono font-bold text-[#1C1A17]">#{s.order_id}</td>
+                        <td className="px-6 py-4 text-[#5A554C] max-w-xs truncate">{s.address}</td>
+                        <td className="px-6 py-4">
+                          <span className="inline-flex items-center px-2.5 py-1 rounded-md bg-[#FAF8F5] border border-[#E8E2D5] font-mono text-[11px] text-[#1C1A17]">{s.tracking_number}</span>
+                        </td>
+                        <td className="px-6 py-4 font-mono text-[#5A554C]">{fmtDate(s.created_at)}</td>
+                        <td className="px-6 py-4 text-center">
+                          <div className="flex items-center justify-center gap-2">
+                            <button onClick={() => setViewShipping(s)} className="p-1.5 rounded-lg border border-[#E8E2D5] hover:border-[#C5A059] hover:bg-[#FAF8F5] transition-all" title="View">👁</button>
+                            <button onClick={() => setEditShipping(s)} className="p-1.5 rounded-lg border border-[#E8E2D5] hover:border-[#C5A059] hover:bg-[#FAF8F5] transition-all" title="Edit">✏️</button>
+                            <button onClick={() => handleDelete(s.id)} className="p-1.5 rounded-lg border border-rose-200 text-rose-700 hover:bg-rose-50 transition-all" title="Delete">🗑</button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                </tbody>
+              </table>
+            </div>
+            <Pagination
+              currentPage={currentPage}
+              totalItems={filtered.length}
+              itemsPerPage={itemsPerPage}
+              onPageChange={setCurrentPage}
+              onItemsPerPageChange={setItemsPerPage}
+            />
           </div>
         ) : (
           <div className="text-center py-16 bg-white/80 backdrop-blur-md rounded-2xl border border-[#E8E2D5]">

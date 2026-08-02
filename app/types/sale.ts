@@ -45,7 +45,7 @@ export interface FilterState {
   tags: string[];
   availability: 'all' | 'in-stock' | 'out-of-stock';
   discountType: ('percentage' | 'fixed' | 'clearance')[];
-  saleType: 'all' | 'flash-sale' | 'clearance' | 'weekly-deals';
+  saleType: 'all' | 'flash-sale' | 'clearance';
 }
 
 export interface SortOption {

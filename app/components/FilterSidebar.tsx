@@ -1,6 +1,13 @@
-import React from 'react';
+import React, { useState, useEffect } from 'react';
 import { FilterOptions, FilterState } from '../types/shop';
-import { X, Star } from 'lucide-react';
+import { X, Star, ChevronDown, ChevronRight } from 'lucide-react';
+import { apiUrl } from '../common/http';
+
+interface CategoryNode {
+  id: number | string;
+  name: string;
+  children?: CategoryNode[];
+}
 
 interface FilterSidebarProps {
   filters: FilterState;
@@ -19,10 +26,40 @@ const FilterSidebar: React.FC<FilterSidebarProps> = ({
   isOpen,
   onClose
 }) => {
-  const handleCategoryChange = (category: string) => {
-    const newCategories = filters.category.includes(category)
-      ? filters.category.filter(c => c !== category)
-      : [...filters.category, category];
+  const [categoryTree, setCategoryTree] = useState<CategoryNode[]>([]);
+  const [expandedCategories, setExpandedCategories] = useState<Record<string, boolean>>({});
+
+  // Fetch full category tree from API
+  useEffect(() => {
+    const fetchTree = async () => {
+      try {
+        const res = await fetch(`${apiUrl}/categories/tree`);
+        const json = await res.json();
+        const data = json.data || json;
+        if (Array.isArray(data) && data.length > 0) {
+          setCategoryTree(data);
+          // Set collapsed by default on load/refresh
+          setExpandedCategories({});
+        }
+      } catch (err) {
+        console.error("Failed to load category tree:", err);
+      }
+    };
+    fetchTree();
+  }, []);
+
+  const toggleExpand = (catId: string | number, e: React.MouseEvent) => {
+    e.stopPropagation();
+    setExpandedCategories((prev) => ({
+      ...prev,
+      [String(catId)]: !prev[String(catId)],
+    }));
+  };
+
+  const handleCategoryChange = (categoryName: string) => {
+    const newCategories = filters.category.includes(categoryName)
+      ? filters.category.filter(c => c !== categoryName)
+      : [...filters.category, categoryName];
     
     onFilterChange({ ...filters, category: newCategories });
   };
@@ -56,6 +93,53 @@ const FilterSidebar: React.FC<FilterSidebarProps> = ({
         }`}
       />
     ));
+  };
+
+  // Render tree node with expand/collapse toggle button for sub & child categories
+  const renderCategoryNode = (node: CategoryNode, depth: number = 0) => {
+    const hasChildren = Array.isArray(node.children) && node.children.length > 0;
+    const isExpanded = !!expandedCategories[String(node.id)];
+    const isChecked = filters.category.includes(node.name);
+
+    return (
+      <div key={String(node.id)} className="space-y-1">
+        <div className={`flex items-center justify-between py-1 rounded-md hover:bg-gray-50 px-1 ${depth === 1 ? 'ml-3' : depth >= 2 ? 'ml-6' : ''}`}>
+          <label className="flex items-center gap-2 cursor-pointer flex-1">
+            <input
+              type="checkbox"
+              checked={isChecked}
+              onChange={() => handleCategoryChange(node.name)}
+              className="rounded border-gray-300 text-blue-600 focus:ring-blue-500"
+            />
+            <span className={`text-sm ${depth === 0 ? 'font-medium text-[#1C1A17]' : 'text-gray-700'}`}>
+              {node.name}
+            </span>
+          </label>
+
+          {hasChildren && (
+            <button
+              type="button"
+              onClick={(e) => toggleExpand(node.id, e)}
+              className="p-1 text-gray-500 hover:text-black hover:bg-gray-200 rounded transition-colors"
+              title={isExpanded ? "Collapse" : "Expand"}
+            >
+              {isExpanded ? (
+                <ChevronDown className="w-4 h-4 text-[#8C6D2B]" />
+              ) : (
+                <ChevronRight className="w-4 h-4 text-[#8C6D2B]" />
+              )}
+            </button>
+          )}
+        </div>
+
+        {/* Child level categories */}
+        {hasChildren && isExpanded && (
+          <div className="space-y-1 border-l border-gray-200 ml-2 pl-1">
+            {node.children!.map((child) => renderCategoryNode(child, depth + 1))}
+          </div>
+        )}
+      </div>
+    );
   };
 
   return (
@@ -114,21 +198,25 @@ const FilterSidebar: React.FC<FilterSidebarProps> = ({
             </div>
           </div>
 
-          {/* Categories */}
+          {/* Categories with Expand/Collapse Sub & Child Categories */}
           <div className="mb-6">
             <h3 className="font-medium mb-3">Categories</h3>
-            <div className="space-y-2">
-              {filterOptions.categories.map(category => (
-                <label key={category} className="flex items-center gap-2 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={filters.category.includes(category)}
-                    onChange={() => handleCategoryChange(category)}
-                    className="rounded border-gray-300 text-blue-600 focus:ring-blue-500"
-                  />
-                  <span className="text-sm">{category}</span>
-                </label>
-              ))}
+            <div className="space-y-1">
+              {categoryTree.length > 0 ? (
+                categoryTree.map((cat) => renderCategoryNode(cat, 0))
+              ) : (
+                filterOptions.categories.map((category) => (
+                  <label key={category} className="flex items-center gap-2 cursor-pointer py-1">
+                    <input
+                      type="checkbox"
+                      checked={filters.category.includes(category)}
+                      onChange={() => handleCategoryChange(category)}
+                      className="rounded border-gray-300 text-blue-600 focus:ring-blue-500"
+                    />
+                    <span className="text-sm">{category}</span>
+                  </label>
+                ))
+              )}
             </div>
           </div>
 

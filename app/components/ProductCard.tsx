@@ -68,7 +68,7 @@ const ProductCard: React.FC<ProductCardProps> = ({ product, onAddToCart, onQuick
               <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full uppercase tracking-wider ${
                 product.stock > 0 ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-rose-50 text-rose-700 border border-rose-200'
               }`}>
-                {product.stock > 0 ? 'In Stock' : 'Sold Out'}
+                {product.stock > 0 ? `In Stock (${product.stock})` : 'Out of Stock (0)'}
               </span>
             </div>
 
@@ -175,11 +175,11 @@ const ProductCard: React.FC<ProductCardProps> = ({ product, onAddToCart, onQuick
           <div className="absolute top-3 right-3 z-10">
             {product.stock > 0 ? (
               <span className="bg-white/90 backdrop-blur-md text-emerald-800 border border-emerald-200 px-3 py-1 rounded-full text-[9px] font-bold uppercase tracking-wider shadow-sm">
-                In Atelier
+                In Stock ({product.stock})
               </span>
             ) : (
               <span className="bg-white/90 backdrop-blur-md text-rose-800 border border-rose-200 px-3 py-1 rounded-full text-[9px] font-bold uppercase tracking-wider shadow-sm">
-                Vault Reserved
+                Out of Stock (0)
               </span>
             )}
           </div>
@@ -227,10 +227,15 @@ const ProductCard: React.FC<ProductCardProps> = ({ product, onAddToCart, onQuick
             {product.name}
           </h3>
 
-          {/* Rating */}
-          <div className="flex items-center gap-2 mb-4">
-            <div className="flex gap-0.5">{renderStars(product.rating)}</div>
-            <span className="text-[11px] font-mono text-[#8C6D2B]">({product.reviewCount})</span>
+          {/* Rating & Sold Count */}
+          <div className="flex items-center justify-between gap-2 mb-4">
+            <div className="flex items-center gap-1">
+              <div className="flex gap-0.5">{renderStars(product.rating)}</div>
+              <span className="text-[11px] font-mono text-[#8C6D2B]">({product.reviewCount})</span>
+            </div>
+            <span className="text-[10px] font-bold text-[#8C6D2B] bg-[#FAF8F5] px-2 py-0.5 rounded border border-[#E8E2D5]">
+              {product.salesCount || 0} Sold
+            </span>
           </div>
         </div>
 

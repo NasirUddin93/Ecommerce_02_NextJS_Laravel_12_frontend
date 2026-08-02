@@ -2,7 +2,7 @@
 
 import React, { useState, useMemo, useEffect } from "react";
 import { NextPage } from "next";
-import { apiUrl } from "../../common/http";
+import { apiUrl, localBaseUrl } from "../../common/http";
 import { Category, CategoryGridConfig } from "../../types/category";
 import { mockCategories, categoryBanner } from "../../data/mockCategories";
 import CategoryCard from "../../components/CategoryCard";
@@ -52,7 +52,7 @@ const CategoriesPage: NextPage = () => {
             name: c.name,
             slug: c.slug || c.name.toLowerCase().replace(/\s+/g, "-"),
             description: c.description || `Explore our exclusive ${c.name} collection.`,
-            image: c.image ? (c.image.startsWith("http") ? c.image : `http://127.0.0.1:8000${c.image.startsWith("/") ? "" : "/"}${c.image}`) : fallbackImages[idx % fallbackImages.length],
+            image: c.image ? (c.image.startsWith("http") ? c.image : `${localBaseUrl}${c.image.startsWith("/") ? "" : "/"}${c.image}`) : fallbackImages[idx % fallbackImages.length],
             productCount: c.products_count || c.products?.length || 12,
             subcategories: c.subcategories || [],
             featured: c.is_featured ? true : idx < 6,
