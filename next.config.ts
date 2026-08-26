@@ -2,7 +2,15 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   /* config options here */
-    eslint: {
+  images: {
+    remotePatterns: [
+      {
+        protocol: 'https',
+        hostname: 'miabarishop.mominul.space',
+      },
+    ],
+  },
+  eslint: {
     ignoreDuringBuilds: true,
   },
   typescript: {
